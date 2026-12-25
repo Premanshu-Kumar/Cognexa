@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { closestPages, findEvidence, pageLabel, splitSentences } from "./evidence.js";
 import { follow, fromSaved, readable, toHistory, toResult } from "./exchange.js";
 import { parseBlocks, parseInline } from "./markdown.js";
+import { describeSteps } from "./steps.js";
 import { describeCheck, describeFailure } from "./verification.js";
 import { askQuestion, deleteChat, getChats } from "./api.js";
 import { inline } from "../one-file.js";
@@ -119,6 +120,63 @@ test("the badge claims only what was checked", () => {
   assert.equal(label({ status: "skipped", reason: "no sources used" }), undefined);
   assert.equal(label({ status: "skipped", reason: "stub mode" }, "stub"), "No AI key set");
   assert.equal(describeCheck({ provider: "groq", jev: null }), null);
+});
+
+const scored = (page, similarity, keyword_score, rerank_score) => ({
+  ...chunk(LEAVE, page), similarity, keyword_score, rerank_score,
+});
+const PASSED = { status: "passed", checks: ["figures", "llm"] };
+
+test("the steps say what was judged, done and checked", () => {
+  const texts = (jev, results = [scored(3, 0.7, 0.6, 6), scored(1, 0.4, 0, -6)], provider = "groq") =>
+    describeSteps({ provider, jev, results }).steps.map((step) => step.text);
+  const rag = { intent: "rag_query", intent_method: "heuristic", tool_used: "rag_query" };
+
+  assert.deepEqual(texts({ ...rag, verification: PASSED }), [
+    "Treated this as a question about your documents.",
+    "Searched your documents and wrote the answer from the 2 best passages.",
+    "Compared every statement with those passages and found nothing unsupported.",
+  ]);
+  const missing = { status: "skipped", reason: "no answer given" };
+  assert.match(texts({ ...rag, verification: missing })[1], /the answer isn't there/);
+  assert.match(texts({ ...rag, verification: { status: "rejected" } })[2], /no answer is shown/);
+  assert.match(texts({ ...rag, verification: PASSED }, [scored(3, 0.7, 0.6, 6)])[1], /the best passage\./);
+  assert.match(texts({ ...rag, verification: missing }, [])[1], /found no passages/);
+  assert.match(texts({ ...rag, verification: missing }, undefined, "stub")[1], /no answer was written/);
+
+  const hello = texts({
+    intent: "greeting", intent_method: "llm", tool_used: "greeting",
+    verification: { status: "skipped", reason: "no sources used" },
+  }, []);
+  assert.match(texts({ intent: "compare", tool_used: "compare" })[0], /reads like a request to compare/);
+  assert.deepEqual(hello, [
+    "The AI read this as small talk.",
+    "Sent a standard reply, without a search or the AI.",
+    "There was no answer from your documents to check.",
+  ]);
+});
+
+test("search scores are shown out of 100, in the order of the search", () => {
+  const results = [scored(3, 0.6767, 0.5912, 6.0755), scored(1, -0.02, 0, -6.1513)];
+  const { steps, scores } = describeSteps({ jev: null, results });
+  assert.deepEqual(steps, []); // JEV is switched off
+  assert.deepEqual(scores.columns, ["Meaning", "Words", "Rating"]);
+  assert.deepEqual(scores.rows, [
+    { label: "leave.pdf, page\u00a03", values: [68, 59, 100] },
+    { label: "leave.pdf, page\u00a01", values: [0, 0, 0] },
+  ]);
+  const unrated = describeSteps({ jev: null, results: [scored(3, 0.7, 0.6)] }).scores;
+  assert.deepEqual(unrated.rows[0].values, [70, 60]);
+  assert.doesNotMatch(unrated.note, /second model/);
+});
+
+test("time and tokens are shown, and older chats show no empty section", () => {
+  const jev = { intent: "rag_query", tool_used: "rag_query", orchestration_time_ms: 1812.4 };
+  const cost = (more) => describeSteps({ provider: "groq", jev, results: [], ...more }).cost;
+  assert.equal(cost({ model: "m", tokens_used: 2231 }), "Took 1.8 seconds and 2,231 tokens with m.");
+  assert.equal(cost({ provider: "stub", model: "stub" }), "Took 1.8 seconds.");
+  assert.equal(cost({ jev: { ...jev, orchestration_time_ms: 0.2 } }), "Took less than 0.1 seconds.");
+  assert.equal(describeSteps({ jev: { verification: PASSED }, results: [chunk(LEAVE, 3)] }), null);
 });
 
 test("service failures are explained without showing the raw error", () => {

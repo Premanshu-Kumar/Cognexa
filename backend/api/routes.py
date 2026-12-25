@@ -62,6 +62,9 @@ def _remove_upload(document_id: str) -> None:
             logger.warning("Could not remove stored file: %s", path)
 
 
+_SCORES = ("similarity", "keyword_score", "rerank_score")
+
+
 def _save_exchange(
     conversation_id: str, response: Dict[str, Any], results: List[Dict[str, Any]]
 ) -> bool:
@@ -76,10 +79,13 @@ def _save_exchange(
         store.add_exchange(conversation_id, response["question"], {
             "answer": response["answer"],
             "provider": response["provider"],
-            "jev": {"verification": (response["jev"] or {}).get("verification")},
+            "model": response["model"],
+            "tokens_used": response["tokens_used"],
+            "jev": response["jev"],
             "results": [
                 {
                     "text": hit.get("text", ""),
+                    **{key: hit[key] for key in _SCORES if key in hit},
                     "metadata": {
                         key: hit.get("metadata", {}).get(key)
                         for key in ("source", "page", "document_id")

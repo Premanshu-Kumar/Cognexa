@@ -4,7 +4,7 @@ Saved Conversations
 Keeps chats in a local SQLite file, so they survive a restart.
 
 Each exchange stores what the page needs to show it again: the answer, the
-passages it was based on, and the result of the Verify step.
+passages it was based on with their search scores, and what JEV did.
 """
 
 from __future__ import annotations

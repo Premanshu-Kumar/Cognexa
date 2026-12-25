@@ -46,6 +46,43 @@ function Check({ check }) {
   );
 }
 
+function Steps({ steps: { steps, scores, cost } }) {
+  return (
+    <details className="steps">
+      <summary>How this was answered</summary>
+      {steps.length > 0 && (
+        <ol>
+          {steps.map(({ name, text }) => (
+            <li key={name}><strong>{name}</strong> {text}</li>
+          ))}
+        </ol>
+      )}
+      {scores && (
+        <>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Passage</th>
+                {scores.columns.map((name) => <th key={name} scope="col">{name}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {scores.rows.map(({ label, values }, i) => (
+                <tr key={i}>
+                  <th scope="row">{label}</th>
+                  {values.map((value, j) => <td key={j}>{value}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>{scores.note}</p>
+        </>
+      )}
+      {cost && <p>{cost}</p>}
+    </details>
+  );
+}
+
 function Evidence({ evidence }) {
   const { matching, searched } = evidence;
   if (!matching.length && !searched.length) return null;
@@ -75,7 +112,7 @@ function Evidence({ evidence }) {
 }
 
 export default function Exchange({ exchange, onRetry, canRetry }) {
-  const { question, status, draft, evidence, check, error, fresh, unsaved } = exchange;
+  const { question, status, draft, evidence, check, steps, error, fresh, unsaved } = exchange;
   const drafting = Boolean(draft?.text);
   const text = drafting ? readable(draft.text) : exchange.answer;
   return (
@@ -100,6 +137,7 @@ export default function Exchange({ exchange, onRetry, canRetry }) {
         {status === "done" && (
           <>
             {check && <Check check={check} />}
+            {steps && <Steps steps={steps} />}
             {unsaved && (
               <p className="problem">
                 This answer couldn’t be saved. Copy it if you want to keep it.

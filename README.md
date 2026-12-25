@@ -8,7 +8,7 @@
 ![Flask](https://img.shields.io/badge/Flask-Backend-black)
 ![RAG](https://img.shields.io/badge/AI-RAG-purple)
 ![JEV](https://img.shields.io/badge/AI-JEV-orange)
-![Status](https://img.shields.io/badge/Phase%205-In%20progress-orange)
+![Status](https://img.shields.io/badge/Phase%205-Completed-brightgreen)
 ![License](https://img.shields.io/badge/License-Apache%202.0-blue)
 
 ---
@@ -36,7 +36,7 @@
 
 # 🚀 Overview
 
-![The chat page: saved chats and documents on the left, each answer has a Verified badge, and the sentence it rests on is highlighted beside it](docs/chat-page.png)
+![The chat page: saved chats and documents on the left, an answer with its Verified badge, the steps and search scores behind it, and the sentence it rests on highlighted beside it](docs/chat-page.png)
 
 The **Domain-Specific Q&A Chatbot** is a full-stack AI application designed to answer questions from a user's private knowledge base.
 
@@ -100,6 +100,7 @@ JEV (Judge → Execute → Verify) decides **how each question should be handled
 - The document's own sentence is highlighted beside each answer
 - Answers appear while they are written, marked as a draft until they are checked
 - "Verified" badge that says what was checked and what was found
+- "How this was answered" shows the Judge, Execute and Verify steps, the search scores of each passage, and the time and tokens used
 - Chats are saved, so you can reopen them after closing the page or restarting Cognexa
 - Add documents by button or drag and drop, and delete them
 - Works on phones, by keyboard, and in light or dark mode
@@ -369,9 +370,9 @@ Grounded Response
 
 ---
 
-# Phase 5 — Premium Frontend 🚧
+# Phase 5 — Premium Frontend ✅
 
-**Status: In progress**
+**Status: Completed**
 
 ### Implemented
 
@@ -381,11 +382,8 @@ Grounded Response
 - Verification badge
 - Streaming answers: a draft that fails the check is replaced
 - Saved conversations: list, reopen, continue and delete
+- JEV steps and search scores for each answer
 - Responsive design, light and dark theme
-
-### Remaining
-
-- Search scores and JEV workflow status on the page
 
 ---
 
@@ -604,18 +602,18 @@ Phase 1  ████████████████████  Completed
 Phase 2  ████████████████████  Completed
 Phase 3  ██████████████████░░  In progress
 Phase 4  ████████░░░░░░░░░░░░  Started
-Phase 5  ██████████████████░░  In progress
+Phase 5  ████████████████████  Completed
 Phase 6  ████████░░░░░░░░░░░░  Started
 Phase 7  █░░░░░░░░░░░░░░░░░░░  Started
 ```
 
 ### Latest Milestone
 
-**Phase 5 — Streaming answers ✅**
+**Phase 5 — JEV steps and search scores on the page ✅**
 
 ### Next Milestone
 
-**Phase 5 — Search scores and JEV workflow status on the page**
+**Phase 3 — Evaluation of LLM answers on more questions**
 
 ---
 

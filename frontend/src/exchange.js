@@ -1,6 +1,7 @@
 // Turns the API's responses, new or saved, into what the page shows.
 
 import { closestPages, findEvidence } from "./evidence.js";
+import { describeSteps } from "./steps.js";
 import { describeCheck, describeFailure } from "./verification.js";
 
 export function toResult(response) {
@@ -12,6 +13,7 @@ export function toResult(response) {
     answer: demo ? "" : response.answer,
     evidence: demo ? closestPages(chunks) : findEvidence(response.answer, chunks),
     check: describeCheck(response),
+    steps: describeSteps(response),
   };
 }
 
