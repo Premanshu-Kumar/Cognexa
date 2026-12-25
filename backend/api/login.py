@@ -85,7 +85,7 @@ def require_login(
     ``sign_up`` lets anyone create one, but all of them together no more than
     ``accounts_a_day``. ``origins`` are other websites whose pages may send
     requests for the person who is logged in. ``address_header`` is where a
-    proxy names the visitor's address.
+    proxy names the visitor's address. That proxy has to provide HTTPS.
     """
     app.config["ACCOUNTS"] = accounts
     app.config["SIGN_UP"] = sign_up
@@ -126,7 +126,9 @@ def _logged_in(user: User, status: int = 200) -> Tuple[Response, int]:
         max_age=LOGIN_DAYS * 86400,
         httponly=True,  # scripts can't read it
         samesite="Strict",  # other websites can't use it
-        secure=request.is_secure or request.headers.get("X-Forwarded-Proto") == "https",
+        # Only over HTTPS. The web server drops X-Forwarded-Proto, but whoever sets
+        # up a proxy tells Cognexa so.
+        secure=request.is_secure or bool(current_app.config["ADDRESS_HEADER"]),
     )
     return response, status
 

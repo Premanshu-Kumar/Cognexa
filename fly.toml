@@ -37,7 +37,7 @@ primary_region = "sin"  # Singapore. "fly platform regions" lists the others
   [[http_service.checks]]
     method = "GET"
     path = "/api/health"
-    grace_period = "2m"
+    grace_period = "1m"
     interval = "30s"
     timeout = "10s"
 

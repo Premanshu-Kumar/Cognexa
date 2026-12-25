@@ -91,7 +91,8 @@ HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "5000"))
 
 # Behind a proxy, the header in which it names the visitor's address. Only set it
-# if the proxy always overwrites this header, or visitors could make one up.
+# if the proxy always overwrites this header, or visitors could make one up. The
+# proxy also has to provide HTTPS: logins then only work with it.
 CLIENT_ADDRESS_HEADER = os.getenv("CLIENT_ADDRESS_HEADER", "").strip()
 
 # Lets anyone who can open the page create an account. The first one always can.
