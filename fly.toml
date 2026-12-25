@@ -1,4 +1,4 @@
-# Puts Cognexa online with Fly.io. The steps are in README.md, under "Put it online".
+# Puts Cognexa online with Fly.io. The steps are in docs/setup.md, under "Put it online".
 
 # Your own name for it. The address becomes https://<name>.fly.dev
 app = "change-this-name"
