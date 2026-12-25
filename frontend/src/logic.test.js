@@ -153,22 +153,29 @@ test("follow-ups send the last four answered questions", () => {
 });
 
 test("a lost connection is retried when reading, never when asking or deleting", async (t) => {
-  let calls = 0;
-  let losses = 0;
-  t.mock.method(globalThis, "fetch", async () => {
-    calls += 1;
-    if (calls <= losses) throw new TypeError("Failed to fetch");
+  let sent = [];
+  let lost = [];
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    sent.push(`${options?.method || "GET"} ${path.replace("/api/", "")}`);
+    if (lost.includes(sent.length)) throw new TypeError("Failed to fetch");
     return new Response(JSON.stringify({ conversations: ["a chat"] }));
   });
-  const attempts = async (lost, action) => {
-    [calls, losses] = [0, lost];
-    const result = await action().catch((problem) => problem.message.slice(0, 11));
-    return [calls, result];
+  const attempt = async (losses, action) => {
+    [sent, lost] = [[], losses];
+    const problem = await action().then(() => "fine", ({ message }) => message.slice(0, 11));
+    return [problem, ...sent];
   };
-  assert.deepEqual(await attempts(2, getChats), [3, ["a chat"]]);
-  assert.deepEqual(await attempts(9, getChats), [3, "Can't reach"]);
-  assert.deepEqual(await attempts(1, () => askQuestion("Q?", "c1", [])), [1, "Can't reach"]);
-  assert.deepEqual(await attempts(1, () => deleteChat("c1")), [1, "Can't reach"]);
+  const chats = "GET conversations";
+  assert.deepEqual(await attempt([1, 2], getChats), ["fine", chats, chats, chats]);
+  assert.deepEqual(await attempt([1, 2, 3], getChats), ["Can't reach", chats, chats, chats]);
+
+  // A harmless request finds a connection that works
+  const [health, remove] = ["GET health", "DELETE conversations/c1"];
+  const ask = () => askQuestion("Q?", "c1", []);
+  assert.deepEqual(await attempt([1], () => deleteChat("c1")), ["fine", health, health, remove]);
+  assert.deepEqual(await attempt([2], () => deleteChat("c1")), ["Can't reach", health, remove]);
+  assert.deepEqual(await attempt([2], ask), ["Can't reach", health, "POST chat"]);
+  assert.deepEqual(await attempt([1, 2, 3], ask), ["Can't reach", health, health, health]);
 });
 
 test("the built page carries its own script and styles", () => {
@@ -238,7 +245,7 @@ test("a response is read to its end", async (t) => {
       controller.close();
     },
   }, { highWaterMark: 0 });
-  t.mock.method(globalThis, "fetch", async () => new Response(body));
+  t.mock.method(globalThis, "fetch", async (path) => new Response(path.endsWith("/chat") ? body : "{}"));
   assert.deepEqual(await askQuestion("Q?", "c1", [], () => {}), { answer: "22 days" });
   assert.ok(ended);
 });
