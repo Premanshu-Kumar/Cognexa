@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { closestPages, findEvidence, pageLabel, splitSentences } from "./evidence.js";
-import { fromSaved, toHistory, toResult } from "./exchange.js";
+import { follow, fromSaved, readable, toHistory, toResult } from "./exchange.js";
 import { parseBlocks, parseInline } from "./markdown.js";
 import { describeCheck, describeFailure } from "./verification.js";
 import { askQuestion, deleteChat, getChats } from "./api.js";
@@ -186,4 +186,67 @@ test("the built page carries its own script and styles", () => {
   );
   assert.deepEqual(placed, ["assets/a.js", "assets/a.css"]);
   assert.deepEqual(inline(html, {}), { page: html, placed: [] });
+});
+
+test("an answer is followed while it is written", async (t) => {
+  const lines = [
+    { type: "status", status: "writing" },
+    { type: "text", text: "You get “99” " },
+    { type: "text", text: "days" },
+    { type: "status", status: "checking" },
+    { type: "status", status: "rewriting" },
+    { type: "text", text: "22 days" },
+    { type: "done", response: { answer: "22 days" } },
+  ].map((event) => `${JSON.stringify(event)}\n`).join("");
+  const reply = (bytes) =>
+    t.mock.method(globalThis, "fetch", async () => new Response(new ReadableStream({
+      start(controller) {
+        // Every byte on its own: lines and letters arrive in halves
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    })));
+  const bytes = new TextEncoder().encode(lines);
+
+  reply(bytes);
+  let draft;
+  const seen = [];
+  const response = await askQuestion("Q?", "c1", [], (events) => {
+    draft = follow(draft, events);
+    seen.push(`${draft.stage}: ${draft.text}`);
+  });
+  assert.deepEqual(response, { answer: "22 days" });
+  assert.deepEqual(seen, [
+    "writing: ", "writing: You get “99” ", "writing: You get “99” days",
+    "checking: You get “99” days", "rewriting: ", "rewriting: 22 days",
+    "rewriting: 22 days", // the last line changes nothing
+  ]);
+
+  reply(bytes.slice(0, 100));
+  await assert.rejects(askQuestion("Q?", "c1", [], () => {}), /connection to Cognexa was lost/);
+  reply(new TextEncoder().encode('{"type": "error", "error": "Chat failed"}\n'));
+  await assert.rejects(askQuestion("Q?", "c1", [], () => {}), /had a problem/);
+});
+
+test("a response is read to its end", async (t) => {
+  let ended = false;
+  const parts = ['{"type": "done", "response": ', '{"answer": "22 days"}}\n'];
+  const body = new ReadableStream({
+    pull(controller) {
+      if (parts.length) return controller.enqueue(new TextEncoder().encode(parts.shift()));
+      ended = true;
+      controller.close();
+    },
+  }, { highWaterMark: 0 });
+  t.mock.method(globalThis, "fetch", async () => new Response(body));
+  assert.deepEqual(await askQuestion("Q?", "c1", [], () => {}), { answer: "22 days" });
+  assert.ok(ended);
+});
+
+test("a draft that stops inside a bold phrase is still readable", () => {
+  assert.equal(readable("You get **22 da"), "You get **22 da**");
+  assert.equal(readable("You get **22 days*"), "You get **22 days**");
+  assert.equal(readable("You get **22 days** a year"), "You get **22 days** a year");
+  assert.equal(readable("You get **"), "You get");
+  assert.equal(readable("**Leave**\n22 days"), "**Leave**\n22 days");
 });

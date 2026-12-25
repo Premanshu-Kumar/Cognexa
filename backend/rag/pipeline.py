@@ -25,7 +25,7 @@ from .ingestion import DocumentIngestor
 from .chunking import TextChunker
 from .embeddings import EmbeddingManager
 from .retrieval import Retriever
-from .generation import Generator
+from .generation import Generator, OnEvent
 from .reranking import Reranker
 
 logger = logging.getLogger(__name__)
@@ -222,6 +222,7 @@ class IndexingPipeline:
         top_k: Optional[int] = None,
         min_similarity: Optional[float] = None,
         conversation_history: Optional[List[Dict[str, str]]] = None,
+        on_event: Optional[OnEvent] = None,
     ) -> Dict[str, Any]:
         """
         Full RAG query: retrieve relevant chunks → generate grounded answer.
@@ -231,6 +232,7 @@ class IndexingPipeline:
             top_k:                Override default number of chunks.
             min_similarity:       Override minimum cosine similarity filter.
             conversation_history: Optional prior turns for multi-turn context.
+            on_event:             Gets the answer piece by piece, if given.
 
         Returns:
             Dict containing answer, sources, retrieved chunks, model info, etc.
@@ -261,6 +263,7 @@ class IndexingPipeline:
             context=retrieval["context"],
             sources=retrieval["sources"],
             conversation_history=conversation_history,
+            on_event=on_event,
         )
 
         return {

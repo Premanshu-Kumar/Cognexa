@@ -21,6 +21,8 @@ import random
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
+from ..rag.generation import OnEvent
+
 logger = logging.getLogger(__name__)
 
 
@@ -52,6 +54,8 @@ class BaseTool(ABC):
             conversation_history: Optional prior turns.
             top_k:                Number of chunks to retrieve.
             min_similarity:       Minimum cosine similarity threshold.
+            on_event:             Gets the answer piece by piece (tools that
+                                  use the LLM only).
 
         Returns:
             Dict with at least: answer, sources, tool_used, success.
@@ -88,6 +92,7 @@ class RAGTool(BaseTool):
         conversation_history: Optional[List[Dict[str, str]]] = None,
         top_k: int = 5,
         min_similarity: float = 0.0,
+        on_event: Optional[OnEvent] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         if pipeline is None:
@@ -103,6 +108,7 @@ class RAGTool(BaseTool):
             top_k=top_k,
             min_similarity=min_similarity,
             conversation_history=conversation_history,
+            on_event=on_event,
         )
 
         return self._base_result(
@@ -141,6 +147,7 @@ class SummarizeTool(BaseTool):
         conversation_history: Optional[List[Dict[str, str]]] = None,
         top_k: int = 8,
         min_similarity: float = 0.0,
+        on_event: Optional[OnEvent] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         if pipeline is None:
@@ -181,6 +188,7 @@ class SummarizeTool(BaseTool):
             context=retrieval["context"],
             sources=retrieval["sources"],
             conversation_history=conversation_history,
+            on_event=on_event,
         )
 
         return self._base_result(
@@ -218,6 +226,7 @@ class CompareTool(BaseTool):
         conversation_history: Optional[List[Dict[str, str]]] = None,
         top_k: int = 8,
         min_similarity: float = 0.0,
+        on_event: Optional[OnEvent] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         if pipeline is None:
@@ -258,6 +267,7 @@ class CompareTool(BaseTool):
             context=retrieval["context"],
             sources=retrieval["sources"],
             conversation_history=conversation_history,
+            on_event=on_event,
         )
 
         return self._base_result(

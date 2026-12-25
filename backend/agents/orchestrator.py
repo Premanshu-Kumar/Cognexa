@@ -31,8 +31,8 @@ from .intent import Intent, IntentDetector, IntentResult
 from .memory import AgentMemory
 from .router import QueryRouter
 from .tools import ToolRegistry
-from .verifier import AnswerVerifier
-from ..rag.generation import is_refusal
+from .verifier import AnswerVerifier, Verification
+from ..rag.generation import OnEvent, is_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +133,7 @@ class JEVOrchestrator:
         min_similarity: Optional[float] = None,
         conversation_history: Optional[List[Dict[str, str]]] = None,
         session_id: Optional[str] = None,
+        on_event: Optional[OnEvent] = None,
     ) -> Dict[str, Any]:
         """
         Process a user query through the Judge → Execute → Verify pipeline.
@@ -145,6 +146,9 @@ class JEVOrchestrator:
                                   (takes priority over session memory).
             session_id:           Chat session whose memory to use. Without
                                   one, no earlier turns are recalled.
+            on_event:             Gets each draft piece by piece, and is told
+                                  when it is checked. A draft can still be
+                                  rejected: only the returned answer counts.
 
         Returns:
             Dict containing: answer, sources, intent, tool_used,
@@ -188,12 +192,13 @@ class JEVOrchestrator:
             conversation_history=merged_history,
             top_k=k,
             min_similarity=sim,
+            on_event=on_event,
         )
 
         # ──────────────────────────────────────────────────────
         # 3. VERIFY — Validate response quality
         # ──────────────────────────────────────────────────────
-        verified_result = self._verify(question, tool_result, merged_history)
+        verified_result = self._verify(question, tool_result, merged_history, on_event)
 
         # ── Update memory ────────────────────────────────────
         for memory in (self._memory, session):
@@ -257,6 +262,7 @@ class JEVOrchestrator:
         conversation_history: Optional[List[Dict[str, str]]],
         top_k: int,
         min_similarity: float,
+        on_event: Optional[OnEvent] = None,
     ) -> Dict[str, Any]:
         """Phase 2: Route to tool and execute."""
 
@@ -284,6 +290,7 @@ class JEVOrchestrator:
                 conversation_history=conversation_history,
                 top_k=top_k,
                 min_similarity=min_similarity,
+                on_event=on_event,
             )
             return result
 
@@ -307,6 +314,7 @@ class JEVOrchestrator:
         question: str,
         tool_result: Dict[str, Any],
         history: Optional[List[Dict[str, str]]],
+        on_event: Optional[OnEvent] = None,
     ) -> Dict[str, Any]:
         """
         Phase 3: Check the answer against its sources.
@@ -338,7 +346,7 @@ class JEVOrchestrator:
         elif is_refusal(answer):
             tool_result["verification"] = _skipped("no answer given")
         else:
-            self._check_answer(question, tool_result, history)
+            self._check_answer(question, tool_result, history, on_event)
         return tool_result
 
     def _check_answer(
@@ -346,15 +354,21 @@ class JEVOrchestrator:
         question: str,
         tool_result: Dict[str, Any],
         history: Optional[List[Dict[str, str]]],
+        on_event: Optional[OnEvent] = None,
     ) -> None:
         """Verify a generated answer, correcting or replacing it if needed."""
+        def check(answer: str) -> Verification:
+            if on_event:
+                on_event({"type": "status", "status": "checking"})
+            return self._verifier.verify(question, answer, context, asked)
+
         context = tool_result["context"]
         asked = "\n".join(
             turn["content"] for turn in history or [] if turn.get("role") == "user"
         )
         tokens = tool_result.get("tokens_used") or 0
 
-        first = self._verifier.verify(question, tool_result["answer"], context, asked)
+        first = check(tool_result["answer"])
         tokens += first.tokens_used
         status, checks = "passed", first.checks
 
@@ -367,6 +381,7 @@ class JEVOrchestrator:
                 conversation_history=history,
                 rejected_answer=tool_result["answer"],
                 problems=first.problems,
+                on_event=on_event,
             )
             tokens += retry.get("tokens_used") or 0
             answer = retry.get("answer", "").strip()
@@ -377,7 +392,7 @@ class JEVOrchestrator:
             else:
                 tool_result["answer"] = _UNVERIFIED_ANSWER
                 if answer and not retry.get("error"):
-                    second = self._verifier.verify(question, answer, context, asked)
+                    second = check(answer)
                     tokens += second.tokens_used
                     checks = second.checks
                     if second.passed:

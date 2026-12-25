@@ -15,6 +15,27 @@ export function toResult(response) {
   };
 }
 
+// What is shown while an answer is being made: the stage, and the draft so far
+export function follow(draft, events) {
+  let { stage, text } = draft || { stage: "searching", text: "" };
+  for (const event of events) {
+    if (event.type === "text") {
+      text += event.text;
+    } else if (event.type === "status") {
+      stage = event.status;
+      if (stage !== "checking") text = ""; // a new draft starts
+    }
+  }
+  return { stage, text };
+}
+
+// A draft often stops inside a bold phrase: show that as bold, not as asterisks
+export function readable(draft) {
+  const text = draft.replace(/[\s*]+$/, "");
+  const open = text.slice(text.lastIndexOf("\n") + 1).split("**").length % 2 === 0;
+  return open ? `${text}**` : text;
+}
+
 export const fromSaved = ({ id, question, response }) => ({
   id: String(id),
   question,

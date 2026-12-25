@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { askQuestion, deleteChat, getChat, getChats } from "./api.js";
-import { fromSaved, toHistory, toResult } from "./exchange.js";
+import { follow, fromSaved, toHistory, toResult } from "./exchange.js";
 
 // The open chat is part of the address, so reload and Back work
 const chatInAddress = () => /^#chat=([\w-]+)$/.exec(location.hash)?.[1] ?? null;
@@ -73,20 +73,24 @@ export function useChats() {
       [chatId]: [...earlier, { id, question, status: "waiting", fresh: true }],
     }));
     setOpenId(chatId);
+    const update = (change) =>
+      setLoaded((all) => ({
+        ...all,
+        [chatId]: all[chatId].map((exchange) =>
+          exchange.id === id ? { ...exchange, ...change(exchange) } : exchange,
+        ),
+      }));
 
     let result;
     try {
-      const response = await askQuestion(question, chatId, toHistory(earlier));
+      const response = await askQuestion(question, chatId, toHistory(earlier), (events) =>
+        update((exchange) => ({ draft: follow(exchange.draft, events) })),
+      );
       result = { ...toResult(response), unsaved: !response.saved };
     } catch (problem) {
       result = { status: "failed", error: problem.message };
     }
-    setLoaded((all) => ({
-      ...all,
-      [chatId]: all[chatId].map((exchange) =>
-        exchange.id === id ? { ...exchange, ...result } : exchange,
-      ),
-    }));
+    update(() => ({ ...result, draft: undefined }));
     if (result.unsaved === false) {
       // Only a saved chat gets an address, because only that can be opened again
       if (current.current === chatId) history.replaceState(null, "", addressOf(chatId));
