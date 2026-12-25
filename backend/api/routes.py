@@ -5,20 +5,25 @@ Flask blueprint exposing REST endpoints for the RAG application.
 
 Endpoints:
     POST /api/upload      — Upload and index a document
-    GET  /api/documents   — List indexed documents (stats)
+    GET  /api/documents   — List indexed documents, with stats
+    DELETE /api/documents/<id> — Remove a document
     POST /api/search      — Semantic search over indexed chunks
-    POST /api/chat        — Full RAG chat with grounded answers + citations
+    POST /api/chat        — Full RAG chat (via JEV orchestrator or direct RAG)
     GET  /api/health      — Health check
+    GET  /api/jev/status  — JEV orchestrator status (Phase 3)
 """
 
 from __future__ import annotations
 
+import glob
 import os
 import logging
+import re
+import uuid
 from typing import Any, Dict, List
 
 from flask import Blueprint, request, jsonify, current_app
-from werkzeug.utils import secure_filename
+from werkzeug.exceptions import HTTPException
 
 logger = logging.getLogger(__name__)
 
@@ -31,12 +36,74 @@ def _allowed_file(filename: str) -> bool:
     return "." in filename and filename.rsplit(".", 1)[1].lower() in allowed
 
 
+def _display_name(filename: str) -> str:
+    """Reduce an uploaded filename to a safe name for citations."""
+    name = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    name = re.sub(r"[\x00-\x1f\x7f\s]+", " ", name).strip()
+    stem, ext = os.path.splitext(name)
+    return stem[:150] + ext
+
+
+def _remove_upload(document_id: str) -> None:
+    """Delete the stored file of a document that is no longer indexed."""
+    folder = glob.escape(current_app.config["UPLOAD_FOLDER"])
+    for path in glob.glob(os.path.join(folder, f"{glob.escape(document_id)}.*")):
+        try:
+            os.remove(path)
+        except OSError:
+            logger.warning("Could not remove stored file: %s", path)
+
+
+def _json_body() -> Dict[str, Any]:
+    """Return the JSON object in the request, or {} if there is none."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def _citations(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Turn retrieved chunks into citations: one per document page, keeping
+    the best-matching chunk (results are sorted best first).
+    """
+    citations: Dict[Any, Dict[str, Any]] = {}
+    for hit in results:
+        meta = hit.get("metadata", {})
+        key = (meta.get("document_id") or meta.get("source"), meta.get("page"))
+        if key not in citations:
+            text = hit.get("text", "")
+            citations[key] = {
+                "source": meta.get("source"),
+                "page": meta.get("page"),
+                "document_id": meta.get("document_id"),
+                "similarity": hit.get("similarity"),
+                "snippet": text[:200] + ("…" if len(text) > 200 else ""),
+            }
+    return list(citations.values())
+
+
+@api_bp.app_errorhandler(HTTPException)
+def http_error(exc: HTTPException):
+    """Return errors such as 404 and 413 as JSON instead of HTML."""
+    message = exc.description
+    if exc.code == 413:
+        limit = current_app.config.get("MAX_CONTENT_LENGTH")
+        message = "File is too large"
+        if limit:
+            message += f" (max {limit // (1024 * 1024)} MB)"
+    return jsonify({"error": message}), exc.code
+
+
 # ── Health ───────────────────────────────────────────────────
 
 @api_bp.route("/health", methods=["GET"])
 def health():
     """Simple liveness probe."""
-    return jsonify({"status": "ok", "message": "RAG Chatbot API is running"}), 200
+    jev_enabled = current_app.config.get("JEV_ENABLED", False)
+    return jsonify({
+        "status": "ok",
+        "message": "RAG Chatbot API is running",
+        "jev_enabled": jev_enabled,
+    }), 200
 
 
 # ── Document Upload ──────────────────────────────────────────
@@ -49,8 +116,11 @@ def upload_document():
     Expects a multipart/form-data request with a ``file`` field.
 
     Returns:
-        201 on success with indexing summary.
-        400 on validation error.
+        201 on success with indexing summary. A changed file with the name
+            of an indexed one replaces it.
+        200 if the same content is already indexed.
+        400 on validation error, 413 if the file is too large.
+        422 if the file can't be read (corrupted, password-protected, no text).
         500 on processing error.
     """
     # Validate file presence
@@ -68,40 +138,58 @@ def upload_document():
             "error": f"Unsupported file type. Allowed: {', '.join(sorted(allowed))}"
         }), 400
 
-    # Save to upload directory
-    filename = secure_filename(file.filename)
+    # Store under a generated name, so uploads can't overwrite each other
+    filename = _display_name(file.filename)
+    ext = os.path.splitext(filename)[1].lower()
     upload_dir = current_app.config["UPLOAD_FOLDER"]
     os.makedirs(upload_dir, exist_ok=True)
-    file_path = os.path.join(upload_dir, filename)
-    file.save(file_path)
-
-    logger.info("File saved to: %s", file_path)
+    temp_path = os.path.join(upload_dir, f"tmp-{uuid.uuid4().hex}{ext}")
 
     # Process through indexing pipeline
     try:
+        file.save(temp_path)
         pipeline = current_app.config["PIPELINE"]
-        result = pipeline.process_document(file_path)
+        result = pipeline.process_document(temp_path, source_name=filename)
 
-        if result.get("success"):
-            return jsonify({
-                "message": f"Document '{filename}' uploaded and indexed successfully",
-                "document_id": result.get("document_id"),
-                "source": result.get("source"),
-                "file_type": result.get("file_type"),
-                "text_length": result.get("text_length"),
-                "chunks_created": result.get("chunks_created"),
-                "chunks_indexed": result.get("chunks_indexed"),
-                "total_in_store": result.get("total_in_store"),
-            }), 201
-        else:
+        if not result.get("success"):
             return jsonify({
                 "error": f"Processing failed at stage: {result.get('stage', 'unknown')}",
                 "details": result.get("error"),
-            }), 500
+            }), 422
 
-    except Exception as exc:
+        document_id = result["document_id"]
+        duplicate = result.get("duplicate", False)
+        replaced = result.get("replaced_documents", [])
+
+        if duplicate:
+            message = f"'{filename}' is already indexed as '{result['source']}'"
+        else:
+            os.replace(temp_path, os.path.join(upload_dir, f"{document_id}{ext}"))
+            for old_id in replaced:
+                _remove_upload(old_id)
+            message = f"Document '{filename}' uploaded and indexed successfully"
+
+        return jsonify({
+            "message": message,
+            "duplicate": duplicate,
+            "replaced_documents": replaced,
+            "document_id": document_id,
+            "source": result.get("source"),
+            "file_type": result.get("file_type"),
+            "text_length": result.get("text_length"),
+            "chunks_created": result.get("chunks_created"),
+            "chunks_indexed": result.get("chunks_indexed"),
+            "total_in_store": result.get("total_in_store"),
+        }), 200 if duplicate else 201
+
+    except Exception:
         logger.exception("Upload processing error")
-        return jsonify({"error": "Internal processing error", "details": str(exc)}), 500
+        return jsonify({"error": "Internal processing error"}), 500
+
+    finally:
+        # Still there only if the file was rejected or a duplicate
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
 
 
 # ── Search ───────────────────────────────────────────────────
@@ -118,11 +206,12 @@ def search():
     Returns:
         200 with matched chunks, context, and sources.
     """
-    data = request.get_json(silent=True) or {}
-    query = data.get("query", "").strip()
+    data = _json_body()
+    query = data.get("query")
 
-    if not query:
+    if not isinstance(query, str) or not query.strip():
         return jsonify({"error": "Missing 'query' in request body"}), 400
+    query = query.strip()
 
     top_k = data.get("top_k", current_app.config.get("TOP_K", 5))
     try:
@@ -150,18 +239,18 @@ def search():
             "result_count": len(results),
         }), 200
 
-    except Exception as exc:
+    except Exception:
         logger.exception("Search error")
-        return jsonify({"error": "Search failed", "details": str(exc)}), 500
+        return jsonify({"error": "Search failed"}), 500
 
 
-# ── Chat (Phase 2) ───────────────────────────────────────────
+# ── Chat (Phase 3 — JEV Orchestration) ──────────────────────
 
 @api_bp.route("/chat", methods=["POST"])
 def chat():
     """
-    Full RAG chat endpoint — retrieve relevant chunks and generate a
-    grounded answer with source citations.
+    Full RAG chat endpoint — routes through the JEV orchestrator when
+    enabled, or falls back to direct RAG pipeline.
 
     Expects JSON body::
 
@@ -169,6 +258,8 @@ def chat():
           "question": "How many annual leave days are employees entitled to?",
           "top_k": 5,                    # optional
           "min_similarity": 0.25,        # optional
+          "session_id": "...",           # optional, continues a chat; send
+                                         # back the one from the last response
           "history": [                  # optional multi-turn context
             {"role": "user", "content": "..."},
             {"role": "assistant", "content": "..."}
@@ -176,14 +267,16 @@ def chat():
         }
 
     Returns:
-        200 with answer, sources, retrieved chunks, model metadata.
+        200 with answer, sources, citations (document and page), model metadata,
+        session_id and JEV orchestration metadata (when JEV is enabled).
         400 on validation error.
         500 on internal error.
     """
-    data = request.get_json(silent=True) or {}
+    data = _json_body()
 
     # Accept both "question" and "query" for convenience
-    question = (data.get("question") or data.get("query") or "").strip()
+    question = data.get("question") or data.get("query") or ""
+    question = question.strip() if isinstance(question, str) else ""
     if not question:
         return jsonify({
             "error": "Missing 'question' (or 'query') in request body"
@@ -212,6 +305,17 @@ def chat():
     except (TypeError, ValueError):
         return jsonify({"error": "min_similarity must be a number"}), 400
 
+    # Optional session; a new unguessable ID starts a new conversation
+    session_id = data.get("session_id")
+    if session_id is None:
+        session_id = uuid.uuid4().hex
+    elif not isinstance(session_id, str) or not 1 <= len(session_id.strip()) <= 128:
+        return jsonify({
+            "error": "session_id must be a string of 1 to 128 characters"
+        }), 400
+    else:
+        session_id = session_id.strip()
+
     # Optional conversation history
     history: List[Dict[str, str]] = data.get("history") or data.get("conversation_history") or []
     if history and not isinstance(history, list):
@@ -227,6 +331,42 @@ def chat():
                 clean_history.append({"role": role, "content": content.strip()[:2000]})
 
     try:
+        # ── JEV Orchestration path (Phase 3) ────────────────
+        orchestrator = current_app.config.get("ORCHESTRATOR")
+
+        if orchestrator is not None:
+            result = orchestrator.orchestrate(
+                question=question,
+                top_k=top_k,
+                min_similarity=min_similarity,
+                conversation_history=clean_history or None,
+                session_id=session_id,
+            )
+
+            response: Dict[str, Any] = {
+                "question": question,
+                "answer": result.get("answer", ""),
+                "sources": result.get("sources", []),
+                "citations": _citations(result.get("results", [])),
+                "result_count": result.get("result_count", 0),
+                "model": result.get("model"),
+                "provider": result.get("provider"),
+                "tokens_used": result.get("tokens_used"),
+                "session_id": session_id,
+                "jev": result.get("jev"),
+            }
+
+            # Optionally include retrieved chunks
+            include_chunks = data.get("include_chunks", False)
+            if include_chunks and "results" in result:
+                response["results"] = result["results"]
+
+            if result.get("error"):
+                response["warning"] = result["error"]
+
+            return jsonify(response), 200
+
+        # ── Fallback: direct RAG pipeline (JEV disabled) ────
         pipeline = current_app.config["PIPELINE"]
         result = pipeline.query(
             question=question,
@@ -240,17 +380,19 @@ def chat():
                 "error": result.get("error", "Query failed"),
             }), 400
 
-        response: Dict[str, Any] = {
+        response = {
             "question": result["question"],
             "answer": result["answer"],
             "sources": result.get("sources", []),
+            "citations": _citations(result.get("results", [])),
             "result_count": result.get("result_count", 0),
             "model": result.get("model"),
             "provider": result.get("provider"),
             "tokens_used": result.get("tokens_used"),
+            "session_id": None,  # sessions need JEV
+            "jev": None,  # JEV disabled
         }
 
-        # Optionally include retrieved chunks (useful for debugging / UI)
         include_chunks = data.get("include_chunks", False)
         if include_chunks:
             response["results"] = result.get("results", [])
@@ -260,20 +402,65 @@ def chat():
 
         return jsonify(response), 200
 
-    except Exception as exc:
+    except Exception:
         logger.exception("Chat error")
-        return jsonify({"error": "Chat failed", "details": str(exc)}), 500
+        return jsonify({"error": "Chat failed"}), 500
 
 
-# ── Collection Stats ─────────────────────────────────────────
+# ── Document management ──────────────────────────────────────
 
 @api_bp.route("/documents", methods=["GET"])
 def documents_stats():
-    """Return vector store collection statistics."""
+    """List indexed documents, with vector store statistics."""
     try:
         pipeline = current_app.config["PIPELINE"]
         stats = pipeline.get_stats()
+        stats.pop("persist_directory", None)  # server path, not for clients
+        stats["documents"] = pipeline.list_documents()
         return jsonify(stats), 200
-    except Exception as exc:
+    except Exception:
         logger.exception("Stats error")
-        return jsonify({"error": str(exc)}), 500
+        return jsonify({"error": "Could not list documents"}), 500
+
+
+@api_bp.route("/documents/<document_id>", methods=["DELETE"])
+def delete_document(document_id: str):
+    """
+    Remove a document's chunks and stored file.
+
+    Returns:
+        200 on success, 404 if there is no such document.
+    """
+    result = current_app.config["PIPELINE"].delete_document(document_id)
+    if not result["success"]:
+        return jsonify({"error": "Could not delete the document"}), 500
+    if result["deleted_count"] == 0:
+        return jsonify({"error": "Document not found"}), 404
+
+    _remove_upload(document_id)
+    return jsonify({
+        "message": "Document deleted",
+        "document_id": document_id,
+        "chunks_deleted": result["deleted_count"],
+    }), 200
+
+
+# ── JEV Status (Phase 3) ────────────────────────────────────
+
+@api_bp.route("/jev/status", methods=["GET"])
+def jev_status():
+    """
+    Return the JEV orchestrator status, tools, routing table,
+    and memory statistics.
+    """
+    orchestrator = current_app.config.get("ORCHESTRATOR")
+    if orchestrator is None:
+        return jsonify({
+            "jev_enabled": False,
+            "message": "JEV orchestrator is not enabled",
+        }), 200
+
+    return jsonify({
+        "jev_enabled": True,
+        **orchestrator.get_status(),
+    }), 200

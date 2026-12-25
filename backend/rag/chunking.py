@@ -118,3 +118,31 @@ class TextChunker:
             result.append({"text": chunk, "metadata": chunk_meta})
 
         return result
+
+    def chunk_pages(
+        self,
+        pages: List[Dict[str, Any]],
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        Chunk a document page by page, so each chunk knows its page number.
+
+        Args:
+            pages:    List of ``{"page": int | None, "text": str}``.
+            metadata: Base metadata dict attached to every chunk.
+
+        Returns:
+            Same format as :meth:`chunk_text`, numbered across the whole
+            document, plus a ``page`` key where the page is known.
+        """
+        result: List[Dict[str, Any]] = []
+        for page in pages:
+            meta = dict(metadata or {})
+            if page["page"] is not None:
+                meta["page"] = page["page"]
+            result.extend(self.chunk_text(page["text"], metadata=meta))
+
+        for idx, chunk in enumerate(result):
+            chunk["metadata"]["chunk_index"] = idx
+            chunk["metadata"]["chunk_total"] = len(result)
+        return result

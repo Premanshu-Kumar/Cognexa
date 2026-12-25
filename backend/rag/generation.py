@@ -48,6 +48,16 @@ QUESTION: {question}
 
 Answer the question using only the context above. If the context is insufficient, say so clearly."""
 
+RETRY_PROMPT = """A check found these problems in your answer:
+{problems}
+
+Answer the question again using only the context. Leave out anything the context does not state, and do not mention this check. If nothing useful remains, reply with: "I don't have enough information in the knowledge base to answer that question.\""""
+
+
+def is_refusal(answer: str) -> bool:
+    """True if an answer says the knowledge base doesn't cover the question."""
+    return "have enough information" in answer.lower()
+
 
 class Generator:
     """
@@ -141,6 +151,8 @@ class Generator:
         sources: List[str],
         *,
         conversation_history: Optional[List[Dict[str, str]]] = None,
+        rejected_answer: str = "",
+        problems: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Generate an answer for *query* grounded in *context*.
@@ -151,6 +163,8 @@ class Generator:
             sources:              List of source document names.
             conversation_history: Optional list of prior turns
                                   [{"role": "user"|"assistant", "content": "..."}].
+            rejected_answer:      Earlier answer to correct, if this is a retry.
+            problems:             What was wrong with it.
 
         Returns:
             Dict with keys:
@@ -171,7 +185,9 @@ class Generator:
         if self.provider == "stub":
             return self._stub_generate(query, context, sources)
 
-        return self._llm_generate(query, context, sources, conversation_history)
+        return self._llm_generate(
+            query, context, sources, conversation_history, rejected_answer, problems
+        )
 
     # ── LLM call ─────────────────────────────────────────────
 
@@ -181,6 +197,8 @@ class Generator:
         context: str,
         sources: List[str],
         conversation_history: Optional[List[Dict[str, str]]] = None,
+        rejected_answer: str = "",
+        problems: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         user_content = USER_PROMPT_TEMPLATE.format(
             context=context.strip(),
@@ -200,6 +218,12 @@ class Generator:
                     messages.append({"role": role, "content": content})
 
         messages.append({"role": "user", "content": user_content})
+        if rejected_answer:
+            listed = "\n".join(f"- {problem}" for problem in problems or [])
+            messages.append({"role": "assistant", "content": rejected_answer})
+            messages.append(
+                {"role": "user", "content": RETRY_PROMPT.format(problems=listed)}
+            )
 
         try:
             response = self._client.chat.completions.create(

@@ -330,6 +330,26 @@ into:
 - Vector database setup
 - Initial RAG components
 
+### Upgraded
+
+- Page-level citations for PDFs
+- Word tables, and UTF-8 / UTF-16 / Windows-1252 text files
+- Duplicate detection by content, and replacement of changed files
+- List and delete documents
+- File content checks, clear errors for unreadable files
+- Safe server defaults: local-only, debug off, restricted CORS
+
+### API Endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/health` | Health check |
+| POST | `/api/upload` | Upload and index a PDF, DOCX or TXT file |
+| GET | `/api/documents` | List indexed documents |
+| DELETE | `/api/documents/<document_id>` | Remove a document |
+| POST | `/api/search` | Semantic search |
+| POST | `/api/chat` | Ask a question, with citations |
+
 ---
 
 # Phase 2 — Core RAG Engine ✅
@@ -358,21 +378,23 @@ into:
 
 # Phase 3 — JEV Orchestration 🚧
 
-**Status: Planned / Next Major Phase**
+**Status: In progress**
 
 This phase introduces JEV without rewriting the existing RAG implementation.
 
-### Planned
+### Implemented
 
-- JEV foundation
-- JEV orchestrator
-- RAG tool integration
-- Intelligent query routing
-- API integration
-- Agent memory
-- Initial Agentic RAG
-- Testing
-- RAG vs JEV+RAG evaluation
+- JEV orchestrator (Judge → Execute → Verify)
+- Intent detection and query routing
+- RAG, summary and comparison tools
+- Separate memory per chat session
+- API integration and testing
+- RAG vs JEV+RAG evaluation (search and routing)
+- Verify step: checks each answer against its sources, retries once, then declines to answer
+
+### Remaining
+
+- Evaluation of LLM answers, including the LLM part of the Verify step
 
 ### Target Flow
 
@@ -392,12 +414,12 @@ Grounded Response
 
 # Phase 4 — Advanced Agentic RAG 🚧
 
-**Status: Planned**
+**Status: Started**
 
-- Query rewriting
-- Hybrid retrieval
-- Semantic + keyword search
-- Reranking
+- Query rewriting (rule-based for follow-up questions ✅, LLM-based planned)
+- Hybrid retrieval ✅
+- Semantic + keyword search ✅
+- Reranking ✅
 - Multi-step retrieval
 - Context compression
 - Source verification
@@ -537,27 +559,44 @@ Domain-Specific-Q-A-Chatbot-RAG/
 
 ---
 
-# 📊 Evaluation Strategy
+# 📊 Evaluation
 
-The project will compare:
+153 labelled questions about sample HR policies (24 pages). 30 of the 137 answerable
+ones are a holdout, never used for tuning.
 
-```text
-Traditional RAG
-       VS
-JEV + RAG
+Correct page ranked first / in top 5:
+
+| Search | Tuning questions | Holdout questions | Median time |
+|---|---:|---:|---:|
+| Meaning only | 64% / 85% | 70% / 90% | 17 ms |
+| + conversation-aware search | 75% / 92% | 73% / 90% | 17 ms |
+| + keyword search | 74% / 90% | 80% / 87% | 20 ms |
+| + both | 80% / 94% | 83% / 90% | 20 ms |
+| + both and reranking (default) | 86% / 95% | 80% / 93% | 555 ms |
+
+Times are from a 2-core CPU. The weakest area is everyday wording that shares few
+words with the document (69% ranked first). Three newer embedding models were also
+tested; none was clearly better, so `all-MiniLM-L6-v2` stays
+([comparison](evaluation/results/models.md)).
+
+JEV and plain RAG retrieve the same pages. JEV adds routing: it picks the correct
+intent for 97% of questions and handles 88% of small talk without a search.
+LLM answer quality has not been measured yet.
+
+The Verify step has two checks. The figures check is local; on 48 hand-written answers it
+accepted all 24 correct ones and caught all 16 wrong figures, units and codes. It cannot
+catch the other 8: claims without figures, and figures that belong to a different rule.
+Those are the job of the LLM check, which has not been measured yet
+([results](evaluation/results/verify.md)).
+
+Full results: [`evaluation/results/report.md`](evaluation/results/report.md)
+
+```bash
+python -m evaluation.run          # offline, no API key needed
+python -m evaluation.run --llm    # also scores answers, uses your API key
+python -m evaluation.compare_models   # compares embedding models
+python -m evaluation.verify       # tests the Verify step
 ```
-
-| Metric | Basic RAG | JEV + RAG |
-|---|---:|---:|
-| Retrieval Quality | ✓ | ✓ |
-| Answer Relevance | ✓ | ✓ |
-| Faithfulness | ✓ | ✓ |
-| Citation Accuracy | ✓ | ✓ |
-| Tool Selection | — | ✓ |
-| Query Refinement | — | ✓ |
-| Multi-step Retrieval | — | ✓ |
-| Hallucination Rate | ✓ | ✓ |
-| Latency | ✓ | ✓ |
 
 ---
 
@@ -590,8 +629,8 @@ JEV + RAG
 ```text
 Phase 1  ████████████████████  Completed
 Phase 2  ████████████████████  Completed
-Phase 3  ░░░░░░░░░░░░░░░░░░░░  Planned
-Phase 4  ░░░░░░░░░░░░░░░░░░░░  Planned
+Phase 3  ██████████████████░░  In progress
+Phase 4  ██████░░░░░░░░░░░░░░  Started
 Phase 5  ░░░░░░░░░░░░░░░░░░░░  Planned
 Phase 6  ░░░░░░░░░░░░░░░░░░░░  Planned
 Phase 7  ░░░░░░░░░░░░░░░░░░░░  Planned

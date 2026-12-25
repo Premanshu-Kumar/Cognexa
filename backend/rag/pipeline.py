@@ -14,8 +14,11 @@ This is the main entry-point that the API routes call.
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import threading
 import uuid
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .ingestion import DocumentIngestor
@@ -23,6 +26,7 @@ from .chunking import TextChunker
 from .embeddings import EmbeddingManager
 from .retrieval import Retriever
 from .generation import Generator
+from .reranking import Reranker
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +51,11 @@ class IndexingPipeline:
         collection_name: str = "rag_documents",
         top_k: int = 5,
         min_similarity: float = 0.0,
+        hybrid_search: bool = True,
+        keyword_weight: float = 0.3,
+        search_with_history: bool = True,
+        rerank_model: str = "",  # empty = no reranking
+        rerank_candidates: int = 10,
         # LLM settings
         llm_model: str = "gpt-3.5-turbo",
         openai_api_key: str = "",
@@ -69,6 +78,11 @@ class IndexingPipeline:
         self.retriever = Retriever(
             embedding_manager=self.embedding_manager,
             top_k=top_k,
+            hybrid=hybrid_search,
+            keyword_weight=keyword_weight,
+            use_history=search_with_history,
+            reranker=Reranker.load(rerank_model) if rerank_model else None,
+            rerank_candidates=rerank_candidates,
         )
         self.generator = Generator(
             model_name=llm_model,
@@ -78,13 +92,19 @@ class IndexingPipeline:
             temperature=temperature,
             max_tokens=max_tokens,
         )
+        # Keeps the duplicate check and the indexing of one upload together
+        self._index_lock = threading.Lock()
         self.top_k = top_k
         self.min_similarity = min_similarity
         logger.info("IndexingPipeline ready ✓")
 
     # ── Document indexing ────────────────────────────────────
 
-    def process_document(self, file_path: str) -> Dict[str, Any]:
+    def process_document(
+        self,
+        file_path: str,
+        source_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """
         Run a document through the full indexing pipeline.
 
@@ -92,12 +112,48 @@ class IndexingPipeline:
             1. **Extract** — pull raw text from the file
             2. **Chunk**   — clean + split into overlapping segments
             3. **Index**   — embed chunks and store in ChromaDB
+
+        A file whose exact content is already indexed is skipped
+        (``duplicate=True``). A changed file with the name of an indexed one
+        replaces it (``replaced_documents`` lists the old IDs).
+
+        Args:
+            file_path:   Path of the file to index.
+            source_name: Name to show in citations (default: the file's name).
         """
+        with self._index_lock:
+            return self._process_document(file_path, source_name)
+
+    def _process_document(
+        self,
+        file_path: str,
+        source_name: Optional[str],
+    ) -> Dict[str, Any]:
         document_id = uuid.uuid4().hex[:12]
         logger.info("▸ Pipeline start — file='%s'  doc_id='%s'", file_path, document_id)
 
+        # ── Skip exact duplicates ───────────────────────────
+        path = Path(file_path)
+        content_hash = None
+        indexed = self.embedding_manager.list_documents()
+        if path.is_file():
+            content_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+            for doc in indexed:
+                if doc["content_hash"] == content_hash:
+                    logger.info("  Already indexed as %s", doc["document_id"])
+                    return self._result(
+                        success=True,
+                        duplicate=True,
+                        document_id=doc["document_id"],
+                        source=doc["source"],
+                        file_type=doc["file_type"],
+                        chunks_created=0,
+                        chunks_indexed=0,
+                        total_in_store=self.embedding_manager.collection.count(),
+                    )
+
         # ── Step 1: Text extraction ─────────────────────────
-        extraction = self.ingestor.extract_text(file_path)
+        extraction = self.ingestor.extract_text(file_path, source_name)
         if not extraction["success"]:
             return self._result(
                 success=False,
@@ -107,15 +163,7 @@ class IndexingPipeline:
             )
 
         raw_text = extraction["text"]
-        metadata = extraction["metadata"]
-
-        if not raw_text.strip():
-            return self._result(
-                success=False,
-                document_id=document_id,
-                stage="extraction",
-                error="Document contained no extractable text",
-            )
+        metadata = {**extraction["metadata"], "content_hash": content_hash}
 
         logger.info(
             "  ✓ Extraction — %d chars from '%s'",
@@ -124,7 +172,7 @@ class IndexingPipeline:
         )
 
         # ── Step 2: Chunking ────────────────────────────────
-        chunks = self.chunker.chunk_text(raw_text, metadata=metadata)
+        chunks = self.chunker.chunk_pages(extraction["pages"], metadata=metadata)
         if not chunks:
             return self._result(
                 success=False,
@@ -144,15 +192,24 @@ class IndexingPipeline:
             indexing.get("total_chunks", 0),
         )
 
+        # ── Remove older versions, now that the new one is in ─
+        replaced = []
+        for doc in indexed:
+            if doc["source"] == metadata["source"]:
+                if self.embedding_manager.delete_document(doc["document_id"])["success"]:
+                    replaced.append(doc["document_id"])
+
         return self._result(
             success=indexing["success"],
+            duplicate=False,
+            replaced_documents=replaced,
             document_id=document_id,
             source=metadata.get("source", "unknown"),
             file_type=metadata.get("file_type", "unknown"),
             text_length=len(raw_text),
             chunks_created=len(chunks),
             chunks_indexed=indexing.get("chunks_added", 0),
-            total_in_store=indexing.get("total_chunks", 0),
+            total_in_store=self.embedding_manager.collection.count(),
             error=indexing.get("error"),
         )
 
@@ -195,6 +252,7 @@ class IndexingPipeline:
             query=question.strip(),
             top_k=k,
             min_similarity=sim,
+            conversation_history=conversation_history,
         )
 
         # 2. Generate
@@ -211,12 +269,22 @@ class IndexingPipeline:
             "answer": generation["answer"],
             "sources": generation.get("sources", retrieval["sources"]),
             "results": retrieval["results"],
+            "context": retrieval["context"],
             "result_count": len(retrieval["results"]),
             "model": generation.get("model"),
             "provider": generation.get("provider"),
             "tokens_used": generation.get("tokens_used"),
             "error": generation.get("error"),
         }
+
+    def list_documents(self) -> List[Dict[str, Any]]:
+        """Return a summary of every indexed document."""
+        return self.embedding_manager.list_documents()
+
+    def delete_document(self, document_id: str) -> Dict[str, Any]:
+        """Remove a document from the knowledge base."""
+        with self._index_lock:
+            return self.embedding_manager.delete_document(document_id)
 
     def get_stats(self) -> Dict[str, Any]:
         """Return vector-store statistics."""
