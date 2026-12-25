@@ -61,6 +61,8 @@ class TestFigures:
         "You get twenty-two days of leave.",
         "Claims over ₹600,000 need FIN-204.",
         "Core hours: 11 am to 4 pm.",
+        "Claims above INR\u202f600,000 need FIN\u2011204.",
+        "Reviews happen after a 30\u2011day and a 90\u2011day period.",
         "Reviews happen after 30 days and after 90 days.",
         "1. Employees get 22 days of leave.\n2. Claims need FIN-204.",
     ])
@@ -78,6 +80,24 @@ class TestFigures:
     def test_unsupported(self, answer, wrong):
         [problem] = check_figures(answer, SOURCE)
         assert f'"{wrong}"' in problem
+
+    def test_short_answer_without_a_subject(self):
+        question = "How long can new fathers stay home?"
+        source = "Partners receive 4 weeks of paid paternity leave."
+        assert check_figures("4 weeks.", source, asked=question) == []
+        assert check_figures("5 weeks.", source, asked=question)
+
+    def test_counting_its_own_points_is_not_a_claim(self):
+        assert check_figures("You have two options for leave.", SOURCE) == []
+
+    def test_user_duration_in_other_units(self):
+        question = "It's been three months since my trip"
+        source = "Trip claims submitted after 60 days are rejected."
+        answer = "Your trip was {} ago, past the 60-day limit."
+        assert check_figures(answer.format("90 days"), source, asked=question) == []
+        assert check_figures(answer.format("80 days"), source, asked=question)
+        # Only the user's own figures: the rule itself must be quoted exactly
+        assert check_figures("Trip claims close after 2 months.", source)
 
     def test_figures_from_the_user_may_be_repeated(self):
         answer = "For 40 days you would need approval."

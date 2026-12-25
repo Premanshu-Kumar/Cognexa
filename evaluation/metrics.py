@@ -16,6 +16,7 @@ import re
 import statistics
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
+from backend.agents.verifier import plain_text
 from backend.rag.generation import is_refusal
 
 Record = Dict[str, Any]
@@ -23,7 +24,7 @@ Record = Dict[str, Any]
 
 def normalize(text: str) -> str:
     """Lower-case, and drop whitespace runs and digit separators."""
-    text = re.sub(r"(?<=\d),(?=\d)", "", text.lower())
+    text = re.sub(r"(?<=\d),(?=\d)", "", plain_text(text).lower())
     return " ".join(text.split())
 
 

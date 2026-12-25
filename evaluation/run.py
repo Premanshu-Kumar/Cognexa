@@ -13,7 +13,8 @@ Usage (from the project root):
     python -m evaluation.run --llm    # also scores answers; uses your API key
 
 --llm sends paid requests to the configured provider: about 3 per question, or
-up to 5 when JEV has to correct an answer.
+up to 5 when JEV has to correct an answer. That is far more than the 100 requests
+a day of Groq's free tier.
 """
 
 from __future__ import annotations

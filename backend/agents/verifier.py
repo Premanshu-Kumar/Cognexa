@@ -6,7 +6,8 @@ Checks that a generated answer is supported by the retrieved sources.
 Two checks, cheapest first:
   • Figures — every number, amount, time and code in the answer must appear
     in the sources, in a sentence on the same subject. Local and instant, but
-    blind to claims without figures, and to mix-ups between similar rules
+    blind to claims without figures, to counts in words without a unit
+    ("two children"), and to mix-ups between similar rules
     ("paternity leave is 26 weeks" when that is the maternity leave).
   • LLM     — asks the LLM to list any statement the sources do not support.
     Needs an LLM client; skipped without one.
@@ -17,9 +18,11 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, List, NamedTuple, Optional, Set
 
+from ..rag.generation import completion_options
 from ..rag.keyword import identifiers, tokenize
 
 logger = logging.getLogger(__name__)
@@ -147,6 +150,12 @@ def extract_codes(text: str) -> Set[str]:
     return {i for i in identifiers(text) if "@" in i or _CODE.fullmatch(i)}
 
 
+def plain_text(text: str) -> str:
+    """Replace the special spaces and hyphens that some LLMs write."""
+    text = unicodedata.normalize("NFKC", text)
+    return re.sub("[\u2010\u2011\u2212]", "-", text)
+
+
 # The dot in "Rs. 500" or "10 a.m. on" does not end a sentence
 _SENTENCE_END = re.compile(r"(?<!\brs)(?<!\b[ap]\.m)[.!?](?=\s|$)|\n\s*\n|\n(?=\s*[-•*\d])", re.I)
 
@@ -165,6 +174,18 @@ def _subject(text: str) -> Set[str]:
 _NOT_SUBJECT = {t for word in (*_UNITS, *_NUMBER_WORDS) for t in tokenize(word)}
 
 
+_IN_DAYS = {"day": 1, "week": 7, "month": 30}
+
+
+def _restates(figure: Figure, asked: Figure) -> bool:
+    """True if the answer repeats the user's figure, as in 3 months = 90 days."""
+    if figure.unit in _IN_DAYS and asked.unit in _IN_DAYS:
+        return (
+            figure.value * _IN_DAYS[figure.unit] == asked.value * _IN_DAYS[asked.unit]
+        )
+    return _matches(figure, asked)
+
+
 def _matches(figure: Figure, source: Figure) -> bool:
     if figure.value != source.value:
         return False
@@ -181,6 +202,7 @@ def check_figures(answer: str, sources: str, asked: str = "") -> List[str]:
         sources: Text of the retrieved chunks.
         asked:   What the user wrote. An answer may repeat its figures.
     """
+    answer, sources, asked = map(plain_text, (answer, sources, asked))
     # The page number in "[Source: a.pdf, page 4]" is not a fact
     sources = re.sub(r"^\[Source: .*\]$", "", sources, flags=re.MULTILINE)
     known = [
@@ -192,11 +214,18 @@ def check_figures(answer: str, sources: str, asked: str = "") -> List[str]:
 
     problems = []
     for sentence in _sentences(answer):
+        # A bare "4 weeks" names no subject, so its value alone has to do
+        bare = not _subject(sentence)
         subject = _subject(sentence) | _subject(asked)
         for figure in extract_figures(sentence):
-            if any(_matches(figure, f) for f in from_user):
+            if any(_restates(figure, f) for f in from_user):
                 continue
-            if not any(_matches(figure, f) and subject & about for f, about in known):
+            # "You have two options" counts the answer's own points
+            if figure.unit is None and not re.search(r"\d", figure.text):
+                continue
+            if not any(
+                _matches(figure, f) and (bare or subject & about) for f, about in known
+            ):
                 problems.append(figure.text)
 
     allowed = extract_codes(sources) | extract_codes(asked)
@@ -286,7 +315,7 @@ class AnswerVerifier:
                 model=self._model,
                 messages=[{"role": "user", "content": prompt}],
                 temperature=0.0,
-                max_tokens=500,
+                **completion_options(self._model, 500),
             )
             result.tokens_used += getattr(response.usage, "total_tokens", None) or 0
             raw = response.choices[0].message.content.strip()

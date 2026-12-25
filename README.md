@@ -394,7 +394,7 @@ This phase introduces JEV without rewriting the existing RAG implementation.
 
 ### Remaining
 
-- Evaluation of LLM answers, including the LLM part of the Verify step
+- Evaluation of LLM answers on more than a 20-question sample
 
 ### Target Flow
 
@@ -581,13 +581,18 @@ tested; none was clearly better, so `all-MiniLM-L6-v2` stays
 
 JEV and plain RAG retrieve the same pages. JEV adds routing: it picks the correct
 intent for 97% of questions and handles 88% of small talk without a search.
-LLM answer quality has not been measured yet.
+Real LLM answers have only been tested on a small sample: 20 questions with
+`openai/gpt-oss-120b` on Groq. Checked by hand against the policies, 19 answers were right,
+including all 4 where it should say it doesn't know. The other missed the page it needed.
+The automatic score is lower (16 of 19) because it doesn't recognise rewordings
+([all answers](evaluation/results/sample.md)).
 
 The Verify step has two checks. The figures check is local; on 48 hand-written answers it
 accepted all 24 correct ones and caught all 16 wrong figures, units and codes. It cannot
 catch the other 8: claims without figures, and figures that belong to a different rule.
-Those are the job of the LLM check, which has not been measured yet
-([results](evaluation/results/verify.md)).
+Those are the job of the LLM check. With it, using `openai/gpt-oss-120b` on Groq, all 48
+were judged correctly. These are short, clear-cut cases, so expect some misses in real use
+([figures only](evaluation/results/verify.md), [with LLM](evaluation/results/verify-llm.md)).
 
 Full results: [`evaluation/results/report.md`](evaluation/results/report.md)
 
@@ -595,7 +600,8 @@ Full results: [`evaluation/results/report.md`](evaluation/results/report.md)
 python -m evaluation.run          # offline, no API key needed
 python -m evaluation.run --llm    # also scores answers, uses your API key
 python -m evaluation.compare_models   # compares embedding models
-python -m evaluation.verify       # tests the Verify step
+python -m evaluation.sample       # asks 20 questions with a real LLM (about 45 requests)
+python -m evaluation.verify       # tests the Verify step; --llm adds the LLM check
 ```
 
 ---
