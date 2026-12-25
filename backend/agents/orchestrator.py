@@ -406,6 +406,11 @@ class JEVOrchestrator:
                 self._sessions.move_to_end(session_id)
             return memory
 
+    def forget_session(self, session_id: str) -> None:
+        """Drop everything remembered about a session."""
+        with self._sessions_lock:
+            self._sessions.pop(session_id, None)
+
     def _merge_history(
         self,
         external_history: Optional[List[Dict[str, str]]],

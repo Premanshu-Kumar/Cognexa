@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { closestPages, findEvidence, pageLabel, splitSentences } from "./evidence.js";
+import { fromSaved, toHistory, toResult } from "./exchange.js";
 import { parseBlocks, parseInline } from "./markdown.js";
 import { describeCheck, describeFailure } from "./verification.js";
+import { askQuestion, deleteChat, getChats } from "./api.js";
+import { inline } from "../one-file.js";
 
 const chunk = (text, page, source = "leave.pdf") => ({
   text,
@@ -122,4 +125,65 @@ test("service failures are explained without showing the raw error", () => {
   assert.match(describeFailure("Error code: 429 - org_123"), /reached its limit/);
   assert.match(describeFailure("Error code: 401 - Invalid API Key"), /didn't accept the key/);
   assert.doesNotMatch(describeFailure("Error code: 500 - org_123"), /org_123/);
+});
+
+test("a saved answer shows the same as a new one", () => {
+  const response = {
+    answer: "Partners receive 4 weeks of fully paid paternity leave.",
+    provider: "groq",
+    jev: { verification: { status: "passed", checks: ["figures", "llm"], problems: [] } },
+    results: [chunk(LEAVE, 3)],
+  };
+  const { id, question, ...shown } = fromSaved({ id: 7, question: "Paternity?", response });
+  assert.equal(id, "7");
+  assert.equal(question, "Paternity?");
+  assert.deepEqual(shown, toResult(response));
+  assert.equal(shown.check.label, "Verified");
+  assert.equal(shown.evidence.matching[0].page, 3);
+});
+
+test("follow-ups send the last four answered questions", () => {
+  const done = (n) => ({ question: `q${n}`, answer: `a${n}`, status: "done" });
+  const history = toHistory([
+    done(1), done(2), done(3), { question: "x", status: "failed" }, done(4), done(5),
+  ]);
+  assert.equal(history.length, 8);
+  assert.deepEqual(history[0], { role: "user", content: "q2" });
+  assert.deepEqual(history[7], { role: "assistant", content: "a5" });
+});
+
+test("a lost connection is retried when reading, never when asking or deleting", async (t) => {
+  let calls = 0;
+  let losses = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls += 1;
+    if (calls <= losses) throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify({ conversations: ["a chat"] }));
+  });
+  const attempts = async (lost, action) => {
+    [calls, losses] = [0, lost];
+    const result = await action().catch((problem) => problem.message.slice(0, 11));
+    return [calls, result];
+  };
+  assert.deepEqual(await attempts(2, getChats), [3, ["a chat"]]);
+  assert.deepEqual(await attempts(9, getChats), [3, "Can't reach"]);
+  assert.deepEqual(await attempts(1, () => askQuestion("Q?", "c1", [])), [1, "Can't reach"]);
+  assert.deepEqual(await attempts(1, () => deleteChat("c1")), [1, "Can't reach"]);
+});
+
+test("the built page carries its own script and styles", () => {
+  const html =
+    '<head><script type="module" crossorigin src="/assets/a.js"></script>' +
+    '<link rel="icon" href="data:image/svg+xml,x"><link rel="stylesheet" href="/assets/a.css"></head>';
+  const { page, placed } = inline(html, {
+    "assets/a.js": 'show("$& </script>")',
+    "assets/a.css": "p{color:red}",
+  });
+  assert.equal(
+    page,
+    '<head><script type="module">show("$& \\x3C/script>")</script>' +
+      '<link rel="icon" href="data:image/svg+xml,x"><style>p{color:red}</style></head>',
+  );
+  assert.deepEqual(placed, ["assets/a.js", "assets/a.css"]);
+  assert.deepEqual(inline(html, {}), { page: html, placed: [] });
 });

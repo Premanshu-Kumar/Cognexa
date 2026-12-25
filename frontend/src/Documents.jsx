@@ -1,51 +1,8 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
+
+import DeletableRow from "./DeletableRow.jsx";
 
 const TYPES = ".pdf,.docx,.txt";
-
-function DocumentRow({ document, onDelete }) {
-  const [step, setStep] = useState("idle"); // idle, asking, deleting, kept
-  const [error, setError] = useState("");
-
-  async function remove() {
-    setStep("deleting");
-    setError("");
-    try {
-      await onDelete(document);
-    } catch (problem) {
-      setError(problem.message);
-      setStep("kept");
-    }
-  }
-
-  const asking = step === "asking" || step === "deleting";
-
-  // Keyboard focus starts on the harmless choice, and returns to where it was
-  return (
-    <li>
-      <span className="document-name">{document.source}</span>
-      {!asking && (
-        <button type="button" className="quiet" onClick={() => setStep("asking")}
-          autoFocus={step === "kept"}
-          aria-label={`Delete ${document.source}`}>
-          Delete
-        </button>
-      )}
-      {asking && (
-        <div className="confirm">
-          <p>Delete this document? Answers will no longer use it.</p>
-          <button type="button" className="danger" onClick={remove} disabled={step === "deleting"}>
-            {step === "deleting" ? "Deleting…" : "Delete"}
-          </button>
-          <button type="button" className="quiet" onClick={() => setStep("kept")}
-            disabled={step === "deleting"} autoFocus>
-            Keep
-          </button>
-        </div>
-      )}
-      {error && <p className="problem" role="alert">{error}</p>}
-    </li>
-  );
-}
 
 export default function Documents({ documents, error, uploads, onFiles, onDelete, onReload }) {
   const picker = useRef(null);
@@ -66,9 +23,13 @@ export default function Documents({ documents, error, uploads, onFiles, onDelete
         </div>
       )}
       {documents && (
-        <ul className="document-list">
+        <ul className="rows">
           {documents.map((document) => (
-            <DocumentRow key={document.document_id} document={document} onDelete={remove} />
+            <DeletableRow key={document.document_id} name={document.source}
+              warning="Delete this document? New answers won't use it. Saved chats keep what they quote from it."
+              onDelete={() => remove(document)}>
+              <span className="document-name">{document.source}</span>
+            </DeletableRow>
           ))}
         </ul>
       )}

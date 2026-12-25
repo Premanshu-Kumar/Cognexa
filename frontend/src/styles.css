@@ -91,10 +91,10 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .conversation { flex: 1; width: 100%; max-width: 72rem; padding: 2.5rem 3rem 1rem; }
 
 /* Documents */
-.documents h2 { font-size: 1.125rem; margin-bottom: 0.5rem; }
-.documents h2:focus { outline: none; }
-.document-list { list-style: none; border-top: 1px solid var(--line); }
-.document-list li {
+.panel h2 { font-size: 1.125rem; margin-bottom: 0.5rem; }
+.panel h2:focus { outline: none; }
+.rows { list-style: none; border-top: 1px solid var(--line); }
+.rows li {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -104,15 +104,29 @@ main { display: flex; flex-direction: column; min-width: 0; }
   border-bottom: 1px solid var(--line);
   font-size: 1rem;
 }
-.document-list li > .document-name { flex: 1; }
+.rows li > .document-name { flex: 1; }
 .document-name { overflow-wrap: anywhere; font-weight: 600; }
+.chat-title {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border-radius: 0.2rem;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pen);
+}
+.chat-title:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.chat-title[aria-current] { font-weight: 600; }
+.more { margin-top: 0.4rem; padding-inline: 0; font-size: 1rem; }
 .confirm { flex-basis: 100%; padding: 0.35rem 0; }
 .confirm p { margin-bottom: 0.4rem; line-height: 1.35; }
 .documents .secondary { width: 100%; margin-top: 1rem; }
 .upload, .problem { margin-top: 0.6rem; font-size: 1rem; line-height: 1.35; }
 .problem { color: var(--red-pen); }
 .problem .quiet { padding-inline: 0; color: inherit; text-decoration: underline; }
-.document-list .problem { flex-basis: 100%; margin: 0; }
+.rows .problem { flex-basis: 100%; margin: 0; }
 .hint { margin-top: 0.6rem; font-size: 0.95rem; line-height: 1.4; color: var(--print-soft); }
 
 /* Welcome */
@@ -254,7 +268,7 @@ main { display: flex; flex-direction: column; min-width: 0; }
 
 /* The highlighter moves once, when an answer arrives */
 @media (prefers-reduced-motion: no-preference) {
-  .evidence mark { animation: highlight 0.6s 0.15s ease-out backwards; }
+  .fresh .evidence mark { animation: highlight 0.6s 0.15s ease-out backwards; }
   @keyframes highlight { from { background-size: 0 100%; color: inherit; } }
 }
 

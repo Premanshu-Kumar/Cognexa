@@ -36,7 +36,7 @@
 
 # 🚀 Overview
 
-![The chat page: each answer has a Verified badge, and the sentence it rests on is highlighted beside it](docs/chat-page.png)
+![The chat page: saved chats and documents on the left, each answer has a Verified badge, and the sentence it rests on is highlighted beside it](docs/chat-page.png)
 
 The **Domain-Specific Q&A Chatbot** is a full-stack AI application designed to answer questions from a user's private knowledge base.
 
@@ -99,6 +99,7 @@ JEV (Judge → Execute → Verify) decides **how each question should be handled
 
 - The document's own sentence is highlighted beside each answer
 - "Verified" badge that says what was checked and what was found
+- Chats are saved, so you can reopen them after closing the page or restarting Cognexa
 - Add documents by button or drag and drop, and delete them
 - Works on phones, by keyboard, and in light or dark mode
 
@@ -283,7 +284,10 @@ into:
 | GET | `/api/documents` | List indexed documents |
 | DELETE | `/api/documents/<document_id>` | Remove a document |
 | POST | `/api/search` | Semantic search |
-| POST | `/api/chat` | Ask a question, with citations |
+| POST | `/api/chat` | Ask a question, with citations; `"save": true` keeps the answer |
+| GET | `/api/conversations` | List saved chats |
+| GET | `/api/conversations/<id>` | Open a saved chat |
+| DELETE | `/api/conversations/<id>` | Delete a saved chat |
 
 ---
 
@@ -357,7 +361,7 @@ Grounded Response
 - Reranking ✅
 - Multi-step retrieval
 - Context compression
-- Source verification
+- Source verification ✅
 - Agentic reasoning
 - Improved memory
 - Failure recovery
@@ -374,11 +378,11 @@ Grounded Response
 - Upload, list and delete documents
 - Sources beside each answer, with the matching sentence highlighted
 - Verification badge
+- Saved conversations: list, reopen, continue and delete
 - Responsive design, light and dark theme
 
 ### Remaining
 
-- Saved conversations (a chat is kept until its tab is closed)
 - Streaming responses
 - Search scores and JEV workflow status on the page
 
@@ -386,17 +390,15 @@ Grounded Response
 
 # Phase 6 — Evaluation & Analytics 🚧
 
-**Status: Planned**
+**Status: Started**
 
-Metrics:
+Metrics ([results so far](#-evaluation)):
 
-- Retrieval quality
-- Answer relevance
-- Faithfulness
-- Citation accuracy
-- Hallucination rate
-- JEV routing accuracy
-- Response latency
+- Retrieval quality ✅
+- Citation accuracy ✅
+- JEV routing accuracy ✅
+- Response latency (search ✅, full answers planned)
+- Answer relevance, faithfulness and hallucination rate (20 questions checked by hand, larger test planned)
 - Query success rate
 
 ---
@@ -428,6 +430,8 @@ Metrics:
 │   ├── config/        # Settings, read from .env
 │   ├── rag/           # Reading files, chunking, search, reranking, generation
 │   ├── app.py         # Starts everything
+│   ├── server.py      # Web server that keeps connections open
+│   ├── conversations.py  # Saved chats (SQLite)
 │   └── web.py         # Serves the built chat page
 ├── frontend/
 │   └── src/           # Chat page (React)
@@ -444,6 +448,7 @@ Metrics:
 ### Backend
 - Python
 - Flask
+- Waitress
 - REST API
 
 ### AI / RAG
@@ -500,6 +505,14 @@ python backend/app.py
 The first start downloads two small search models. There is no login yet, so run it only
 on your own computer. Your questions and the matching parts of your documents are sent to
 the AI provider you choose.
+
+Chats, including the passages they quote, are saved in `data/conversations.db` on the
+computer that runs Cognexa. Anyone who can open the page can read them. Deleting a document
+doesn't remove its quotes from saved chats; delete those chats too.
+
+If the page loads blank or doesn't open, reload it and check that `.env` says
+`FLASK_DEBUG=0`. Windows sometimes refuses a browser's connection, and debug mode makes
+that far more likely.
 
 To work on the page, keep `python backend/app.py` running and use `npm run dev` in
 `frontend/`. To run the tests:
@@ -590,19 +603,19 @@ python -m evaluation.verify       # tests the Verify step; --llm adds the LLM ch
 Phase 1  ████████████████████  Completed
 Phase 2  ████████████████████  Completed
 Phase 3  ██████████████████░░  In progress
-Phase 4  ██████░░░░░░░░░░░░░░  Started
-Phase 5  ████████████░░░░░░░░  In progress
-Phase 6  ░░░░░░░░░░░░░░░░░░░░  Planned
+Phase 4  ████████░░░░░░░░░░░░  Started
+Phase 5  ███████████████░░░░░  In progress
+Phase 6  ████████░░░░░░░░░░░░  Started
 Phase 7  █░░░░░░░░░░░░░░░░░░░  Started
 ```
 
 ### Latest Milestone
 
-**Phase 5 — Chat page with sources and verification ✅**
+**Phase 5 — Saved conversations ✅**
 
 ### Next Milestone
 
-**Phase 5 — Saved conversations and streaming answers**
+**Phase 5 — Streaming answers**
 
 ---
 
