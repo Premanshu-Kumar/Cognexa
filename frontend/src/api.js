@@ -23,6 +23,13 @@ async function send(path, options) {
   return fetch(path, options);
 }
 
+// Runs an action whenever the server says that nobody is logged in here
+const loggedOut = new EventTarget();
+export function whenLoggedOut(action) {
+  loggedOut.addEventListener("change", action);
+  return () => loggedOut.removeEventListener("change", action);
+}
+
 async function open(path, options) {
   let response;
   try {
@@ -30,6 +37,7 @@ async function open(path, options) {
   } catch {
     throw new Error("Can't reach the Cognexa server. Check that it's running, then try again.");
   }
+  if (response.status === 401) loggedOut.dispatchEvent(new Event("change"));
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     const reason = body?.details || body?.error;
@@ -44,6 +52,28 @@ async function request(path, options) {
     throw new Error("The server sent something this page can't read. Reload the page.");
   });
 }
+
+const sendJson = (path, method, body) =>
+  request(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+export const getAccount = () => request("/account");
+
+export const signUp = (name, password) => sendJson("/account", "POST", { name, password });
+
+export const logIn = (name, password) => sendJson("/login", "POST", { name, password });
+
+export const logOut = () => sendJson("/logout", "POST", {});
+
+export const changePassword = (password, newPassword) =>
+  sendJson("/account/password", "PUT", { password, new_password: newPassword });
+
+export const getPeople = () => request("/people").then((body) => body.people);
+
+export const deletePerson = (id) => request(`/people/${id}`, { method: "DELETE" });
 
 export const getHealth = () => request("/health");
 

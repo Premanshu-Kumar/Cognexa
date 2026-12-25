@@ -14,6 +14,8 @@ Endpoints:
     DELETE /api/conversations/<id> — Delete a saved conversation
     GET  /api/health      — Health check
     GET  /api/jev/status  — JEV orchestrator status (Phase 3)
+
+All but the health check need a login: see login.py.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ import threading
 import uuid
 from typing import Any, Dict, List, Optional
 
-from flask import Blueprint, Response, request, jsonify, current_app
+from flask import Blueprint, Response, request, jsonify, current_app, g
 from werkzeug.exceptions import HTTPException
 
 from backend.conversations import VALID_ID
@@ -62,11 +64,25 @@ def _remove_upload(document_id: str) -> None:
             logger.warning("Could not remove stored file: %s", path)
 
 
+def _owner() -> Optional[int]:
+    """The account that is logged in. Chats are only found together with it."""
+    user = g.get("user")
+    return user["id"] if user else None
+
+
+def _memory_key(owner: Optional[int], session_id: str) -> str:
+    """Name of a chat in JEV's memory, so that nobody can continue another person's."""
+    return f"{owner}:{session_id}"
+
+
 _SCORES = ("similarity", "keyword_score", "rerank_score")
 
 
 def _save_exchange(
-    conversation_id: str, response: Dict[str, Any], results: List[Dict[str, Any]]
+    conversation_id: str,
+    response: Dict[str, Any],
+    results: List[Dict[str, Any]],
+    owner: Optional[int],
 ) -> bool:
     """
     Save an answer to its conversation. Failed answers are not saved, and a
@@ -93,14 +109,14 @@ def _save_exchange(
                 }
                 for hit in results
             ],
-        })
+        }, owner)
         return True
     except Exception:
         logger.exception("Could not save the conversation")
         return False
 
 
-def _json_body() -> Dict[str, Any]:
+def json_body() -> Dict[str, Any]:
     """Return the JSON object in the request, or {} if there is none."""
     data = request.get_json(silent=True)
     return data if isinstance(data, dict) else {}
@@ -258,7 +274,7 @@ def search():
     Returns:
         200 with matched chunks, context, and sources.
     """
-    data = _json_body()
+    data = json_body()
     query = data.get("query")
 
     if not isinstance(query, str) or not query.strip():
@@ -339,7 +355,7 @@ def chat():
 
         Drafts are unverified. Only the answer in "done" counts.
     """
-    data = _json_body()
+    data = json_body()
 
     # Accept both "question" and "query" for convenience
     question = data.get("question") or data.get("query") or ""
@@ -411,6 +427,7 @@ def chat():
         "session_id": session_id,
         "include_chunks": bool(data.get("include_chunks", False)),
         "save": save,
+        "owner": _owner(),
     }
     if data.get("stream") is True:
         return _stream_answer(options)
@@ -430,6 +447,7 @@ def _answer(
     session_id: str,
     include_chunks: bool,
     save: bool,
+    owner: Optional[int],
     on_event: Optional[OnEvent] = None,
 ) -> Dict[str, Any]:
     """Answer a question and return the body of the response."""
@@ -442,7 +460,9 @@ def _answer(
     }
     orchestrator = current_app.config.get("ORCHESTRATOR")
     if orchestrator is not None:
-        result = orchestrator.orchestrate(**settings, session_id=session_id)
+        result = orchestrator.orchestrate(
+            **settings, session_id=_memory_key(owner, session_id)
+        )
     else:
         # JEV disabled: plain RAG. Sessions need JEV, unless the chat is saved.
         result = current_app.config["PIPELINE"].query(**settings)
@@ -465,7 +485,7 @@ def _answer(
     if result.get("error"):
         response["warning"] = result["error"]
     if save:
-        response["saved"] = _save_exchange(session_id, response, results)
+        response["saved"] = _save_exchange(session_id, response, results, owner)
     return response
 
 
@@ -540,14 +560,15 @@ def delete_document(document_id: str):
 
 @api_bp.route("/conversations", methods=["GET"])
 def list_conversations():
-    """List saved conversations, the most recently used first."""
-    return jsonify({"conversations": current_app.config["CONVERSATIONS"].list()}), 200
+    """List your saved conversations, the most recently used first."""
+    conversations = current_app.config["CONVERSATIONS"].list(_owner())
+    return jsonify({"conversations": conversations}), 200
 
 
 @api_bp.route("/conversations/<conversation_id>", methods=["GET"])
 def get_conversation(conversation_id: str):
     """Return a saved conversation with its questions and answers."""
-    conversation = current_app.config["CONVERSATIONS"].get(conversation_id)
+    conversation = current_app.config["CONVERSATIONS"].get(conversation_id, _owner())
     if conversation is None:
         return jsonify({"error": "This chat doesn't exist any more."}), 404
     return jsonify(conversation), 200
@@ -556,10 +577,10 @@ def get_conversation(conversation_id: str):
 @api_bp.route("/conversations/<conversation_id>", methods=["DELETE"])
 def delete_conversation(conversation_id: str):
     """Delete a saved conversation, and what JEV remembers of it."""
-    deleted = current_app.config["CONVERSATIONS"].delete(conversation_id)
+    deleted = current_app.config["CONVERSATIONS"].delete(conversation_id, _owner())
     orchestrator = current_app.config.get("ORCHESTRATOR")
     if orchestrator is not None:
-        orchestrator.forget_session(conversation_id)
+        orchestrator.forget_session(_memory_key(_owner(), conversation_id))
     if not deleted:
         return jsonify({"error": "This chat doesn't exist any more."}), 404
     return jsonify({"message": "Conversation deleted", "id": conversation_id}), 200

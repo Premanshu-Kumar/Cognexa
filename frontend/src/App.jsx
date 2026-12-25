@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import Account from "./Account.jsx";
 import { deleteDocument, getDocuments, getHealth, uploadDocument } from "./api.js";
 import Chats from "./Chats.jsx";
 import Documents from "./Documents.jsx";
@@ -8,7 +9,7 @@ import { useChats } from "./useChats.js";
 
 const PROVIDERS = { groq: "Groq", openai: "OpenAI" };
 
-export default function App() {
+export default function App({ user, onLogout }) {
   const chats = useChats();
   const [draft, setDraft] = useState("");
   const [documents, setDocuments] = useState(null);
@@ -133,8 +134,10 @@ export default function App() {
             }} />
           <Documents documents={documents} error={documentsError} uploads={uploads}
             onFiles={addFiles} onDelete={removeDocument} onReload={loadDocuments} />
+          <Account user={user} onLogout={onLogout} />
           <p className="hint privacy">
-            Chats are saved on the computer that runs Cognexa.{" "}
+            Everyone with an account can read, add and delete the documents. Your chats are saved
+            on the computer that runs Cognexa, and other people can’t open them here.{" "}
             {PROVIDERS[llm?.provider] && (<>
               Answers are written by {llm.model} on {PROVIDERS[llm.provider]}. Your questions and
               the matching parts of your documents are sent there.

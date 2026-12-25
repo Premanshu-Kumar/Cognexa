@@ -85,16 +85,17 @@ FLASK_ENV = os.getenv("FLASK_ENV", "development")
 FLASK_DEBUG = os.getenv("FLASK_DEBUG", "0") == "1"
 SECRET_KEY = os.getenv("SECRET_KEY") or secrets.token_hex(32)
 
-# The API has no login yet: local-only unless HOST is set to 0.0.0.0
+# Local-only unless HOST is set to 0.0.0.0
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "5000"))
 
-# Websites whose pages may call the API (React and Vite dev servers)
+# Lets anyone who can open the page create an account. The first one always can.
+ALLOW_SIGN_UP = os.getenv("ALLOW_SIGN_UP", "1") == "1"
+
+# Other websites whose pages may use the API for a person who is logged in.
+# Cognexa's own page doesn't need this.
 CORS_ORIGINS = [
     origin.strip()
-    for origin in os.getenv(
-        "CORS_ORIGINS",
-        "http://localhost:3000,http://localhost:5173",
-    ).split(",")
+    for origin in os.getenv("CORS_ORIGINS", "").split(",")
     if origin.strip()
 ]

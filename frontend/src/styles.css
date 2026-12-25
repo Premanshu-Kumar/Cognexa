@@ -29,7 +29,7 @@ body { margin: 0; }
 h1, h2, h3, p, ul, ol, figure, blockquote { margin: 0; }
 ul, ol { padding: 0; }
 
-button, textarea { font: inherit; color: inherit; }
+button, input, textarea { font: inherit; color: inherit; }
 button {
   border: 1.5px solid transparent;
   border-radius: 0.5rem;
@@ -129,6 +129,38 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .problem .quiet { padding-inline: 0; color: inherit; text-decoration: underline; }
 .rows .problem { flex-basis: 100%; margin: 0; }
 .hint { margin-top: 0.6rem; font-size: 0.95rem; line-height: 1.4; color: var(--print-soft); }
+
+/* Account */
+.account-name { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.account-name span { overflow-wrap: anywhere; font-weight: 600; }
+.account details { margin-top: 0.4rem; font-size: 1rem; }
+.account summary { width: fit-content; border-radius: 0.2rem; color: var(--pen); cursor: pointer; }
+.account summary:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.account form { padding: 0.25rem 0 0.75rem; }
+.account .rows { margin-top: 0.5rem; }
+.account-note { font-size: 1rem; color: var(--green-pen); }
+
+/* Login. Fields are lines to write on, as on a paper form. */
+.login { max-width: 27rem; margin: 0 auto; padding: 12vh 1.5rem 3rem; }
+.login h1 { font-size: 1.5rem; line-height: 1.2; color: var(--pen); }
+.login h2 { margin: 2.5rem 0 0.75rem; font-size: 2.5rem; line-height: 1.15; color: var(--pen); }
+.login form .primary { width: 100%; min-height: 2.9rem; margin-top: 1.75rem; }
+.login .switch { margin-top: 1rem; padding-inline: 0; color: var(--pen); text-decoration: underline; text-underline-offset: 0.2em; }
+label { display: block; margin-top: 1.25rem; font-weight: 600; }
+.account label { margin-top: 0.75rem; }
+input:not([type="file"]) {
+  width: 100%;
+  padding: 0.35rem 0.1rem;
+  border: 0;
+  border-bottom: 1.5px solid var(--pen);
+  border-radius: 0;
+  background: none;
+  color: var(--pen);
+}
+input:focus-visible { outline: none; border-bottom-width: 3px; margin-bottom: -1.5px; }
+.password { position: relative; }
+.password input { padding-right: 4rem; }
+.password button { position: absolute; right: 0; bottom: 0.4rem; }
 
 /* Welcome */
 .welcome { max-width: 36rem; padding-top: 12vh; }

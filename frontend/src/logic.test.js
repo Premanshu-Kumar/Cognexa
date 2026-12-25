@@ -6,7 +6,7 @@ import { follow, fromSaved, readable, toHistory, toResult } from "./exchange.js"
 import { parseBlocks, parseInline } from "./markdown.js";
 import { describeSteps } from "./steps.js";
 import { describeCheck, describeFailure } from "./verification.js";
-import { askQuestion, deleteChat, getChats } from "./api.js";
+import { askQuestion, deleteChat, getChats, logIn, whenLoggedOut } from "./api.js";
 import { inline } from "../one-file.js";
 
 const chunk = (text, page, source = "leave.pdf") => ({
@@ -234,6 +234,22 @@ test("a lost connection is retried when reading, never when asking or deleting",
   assert.deepEqual(await attempt([2], () => deleteChat("c1")), ["Can't reach", health, remove]);
   assert.deepEqual(await attempt([2], ask), ["Can't reach", health, "POST chat"]);
   assert.deepEqual(await attempt([1, 2, 3], ask), ["Can't reach", health, health, health]);
+});
+
+test("the page notices when nobody is logged in any more", async (t) => {
+  let status = 401;
+  t.mock.method(globalThis, "fetch", async () => new Response('{"error": "No."}', { status }));
+  let noticed = 0;
+  const stop = whenLoggedOut(() => noticed++);
+  await assert.rejects(getChats(), { message: "No." });
+  assert.equal(noticed, 1);
+  status = 403; // such as a wrong password
+  await assert.rejects(logIn("Asha", "wrong"), { message: "No." });
+  assert.equal(noticed, 1);
+  stop();
+  status = 401;
+  await assert.rejects(getChats());
+  assert.equal(noticed, 1);
 });
 
 test("the built page carries its own script and styles", () => {
