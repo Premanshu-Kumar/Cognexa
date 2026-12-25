@@ -68,9 +68,9 @@ function Evidence({ evidence }) {
 }
 
 export default function Exchange({ exchange, onRetry, canRetry }) {
-  const { question, status, answer, evidence, check, error } = exchange;
+  const { question, status, answer, evidence, check, error, fresh, unsaved } = exchange;
   return (
-    <article className="exchange" id={`exchange-${exchange.id}`}>
+    <article className={fresh ? "exchange fresh" : "exchange"} id={`exchange-${exchange.id}`}>
       <h2>{question}</h2>
       <div className="answer" aria-busy={status === "waiting"}>
         {status === "waiting" && <Waiting />}
@@ -84,6 +84,11 @@ export default function Exchange({ exchange, onRetry, canRetry }) {
           <>
             {answer && <Markdown text={answer} />}
             {check && <Check check={check} />}
+            {unsaved && (
+              <p className="problem">
+                This answer couldn’t be saved. Copy it if you want to keep it.
+              </p>
+            )}
           </>
         )}
       </div>

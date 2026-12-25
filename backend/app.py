@@ -6,8 +6,7 @@ the RAG indexing + query pipeline and JEV orchestrator as shared
 application-level resources.
 
 Usage:
-    python backend/app.py          # development server
-    flask --app backend.app run    # alternative
+    python backend/app.py
 """
 
 from __future__ import annotations
@@ -33,8 +32,10 @@ if PROJECT_ROOT not in sys.path:
 from flask import Flask
 from flask_cors import CORS
 
+from backend import server
 from backend.config import settings
 from backend.api.routes import api_bp
+from backend.conversations import ConversationStore
 from backend.rag.pipeline import IndexingPipeline
 from backend.web import register_frontend
 from backend.agents.orchestrator import JEVOrchestrator
@@ -60,6 +61,9 @@ def create_app() -> Flask:
     # ── Ensure directories exist ────────────────────────────
     os.makedirs(settings.UPLOAD_FOLDER, exist_ok=True)
     os.makedirs(settings.VECTORSTORE_DIR, exist_ok=True)
+
+    # ── Saved conversations ─────────────────────────────────
+    app.config["CONVERSATIONS"] = ConversationStore(settings.CONVERSATIONS_DB)
 
     # ── Initialize RAG pipeline ─────────────────────────────
     logger.info("Initializing RAG pipeline …")
@@ -133,6 +137,8 @@ def create_app() -> Flask:
                 "chat": "/api/chat  [POST]",
                 "documents": "/api/documents  [GET]",
                 "delete_document": "/api/documents/<document_id>  [DELETE]",
+                "conversations": "/api/conversations  [GET]",
+                "conversation": "/api/conversations/<id>  [GET, DELETE]",
                 "jev_status": "/api/jev/status  [GET]",
             },
         },
@@ -144,8 +150,8 @@ def create_app() -> Flask:
 
 # ── Run directly ─────────────────────────────────────────────
 if __name__ == "__main__":
-    app = create_app()
-    app.run(
+    server.run(
+        create_app(),
         host=settings.HOST,
         port=settings.PORT,
         debug=settings.FLASK_DEBUG,

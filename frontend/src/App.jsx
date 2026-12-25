@@ -1,48 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { askQuestion, deleteDocument, getDocuments, getHealth, uploadDocument } from "./api.js";
+import { deleteDocument, getDocuments, getHealth, uploadDocument } from "./api.js";
+import Chats from "./Chats.jsx";
 import Documents from "./Documents.jsx";
-import { closestPages, findEvidence } from "./evidence.js";
 import Exchange from "./Exchange.jsx";
-import { describeCheck, describeFailure } from "./verification.js";
+import { useChats } from "./useChats.js";
 
-const STORAGE_KEY = "cognexa-chat";
 const PROVIDERS = { groq: "Groq", openai: "OpenAI" };
 
-// The chat survives a page reload, but not closing the tab
-function loadChat() {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY));
-    if (Array.isArray(saved?.exchanges)) {
-      return {
-        sessionId: saved.sessionId || null,
-        exchanges: saved.exchanges.map((exchange) =>
-          exchange.status === "waiting"
-            ? { ...exchange, status: "failed", error: "The page was reloaded before the answer arrived." }
-            : exchange,
-        ),
-      };
-    }
-  } catch {
-    // Storage is blocked or damaged: start a new chat
-  }
-  return { sessionId: null, exchanges: [] };
-}
-
-function toResult(response) {
-  if (response.warning) return { status: "failed", error: describeFailure(response.warning) };
-  const demo = response.provider === "stub";
-  const chunks = response.results || [];
-  return {
-    status: "done",
-    answer: demo ? "" : response.answer,
-    evidence: demo ? closestPages(chunks) : findEvidence(response.answer, chunks),
-    check: describeCheck(response),
-  };
-}
-
 export default function App() {
-  const [chat, setChat] = useState(loadChat);
+  const chats = useChats();
   const [draft, setDraft] = useState("");
   const [documents, setDocuments] = useState(null);
   const [documentsError, setDocumentsError] = useState("");
@@ -51,10 +18,8 @@ export default function App() {
   const [dragging, setDragging] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const input = useRef(null);
-  const chatNumber = useRef(0); // answers to an abandoned chat are dropped
 
-  const { exchanges } = chat;
-  const busy = exchanges.some((exchange) => exchange.status === "waiting");
+  const { exchanges, busy, ask } = chats;
   const last = exchanges[exchanges.length - 1];
 
   const loadDocuments = useCallback(async () => {
@@ -72,62 +37,20 @@ export default function App() {
   }, [loadDocuments]);
 
   useEffect(() => {
-    try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(chat));
-    } catch {
-      // Storage is full or blocked: the chat just won't survive a reload
-    }
-  }, [chat]);
-
-  useEffect(() => {
-    if (last?.status === "waiting") {
-      document.getElementById(`exchange-${last.id}`)?.scrollIntoView({ block: "start" });
-    }
-  }, [last?.id, last?.status]);
-
-  async function ask(question, replacing) {
-    question = question.trim();
-    if (!question || busy) return;
-    const id = crypto.randomUUID?.() || String(Date.now());
-    const number = chatNumber.current;
-    const earlier = exchanges.filter((exchange) => exchange.id !== replacing);
-    const history = earlier
-      .filter((exchange) => exchange.status === "done" && exchange.answer)
-      .slice(-4)
-      .flatMap((exchange) => [
-        { role: "user", content: exchange.question },
-        { role: "assistant", content: exchange.answer },
-      ]);
-    setChat({ ...chat, exchanges: [...earlier, { id, question, status: "waiting" }] });
-
-    let result;
-    let sessionId = chat.sessionId;
-    try {
-      const response = await askQuestion(question, sessionId, history);
-      sessionId = response.session_id;
-      result = toResult(response);
-    } catch (problem) {
-      result = { status: "failed", error: problem.message };
-    }
-    if (number !== chatNumber.current) return;
-    setChat((current) => ({
-      sessionId,
-      exchanges: current.exchanges.map((exchange) =>
-        exchange.id === id ? { ...exchange, ...result } : exchange,
-      ),
-    }));
-  }
+    // Show a new question, or the end of a chat that was opened
+    if (last) document.getElementById(`exchange-${last.id}`)?.scrollIntoView({ block: "start" });
+  }, [last?.id]);
 
   function submit(event) {
     event.preventDefault();
-    if (busy || !draft.trim()) return;
+    if (busy || !chats.isLoaded || !draft.trim()) return;
     ask(draft);
     setDraft("");
   }
 
   function newChat() {
-    chatNumber.current += 1;
-    setChat({ sessionId: null, exchanges: [] });
+    chats.open(null);
+    setPanelOpen(false);
     input.current?.focus();
   }
 
@@ -163,6 +86,11 @@ export default function App() {
     await loadDocuments();
   }
 
+  async function removeChat(id) {
+    await chats.remove(id);
+    input.current?.focus(); // the button that had focus is gone
+  }
+
   const hasFiles = (event) => [...event.dataTransfer.types].includes("Files");
   const empty = documents?.length === 0;
 
@@ -189,29 +117,42 @@ export default function App() {
       <header className="panel">
         <div className="panel-top">
           <h1>Cognexa</h1>
-          {exchanges.length > 0 && (
+          {chats.openId && (
             <button type="button" className="new-chat" onClick={newChat}>New chat</button>
           )}
           <button type="button" className="secondary panel-toggle" aria-expanded={panelOpen}
             aria-controls="panel-body" onClick={() => setPanelOpen(!panelOpen)}>
-            Documents{documents ? ` (${documents.length})` : ""}
+            Menu
           </button>
         </div>
         <div id="panel-body" className="panel-body" data-open={panelOpen || undefined}>
+          <Chats chats={chats.list} openId={chats.openId} busy={busy} onDelete={removeChat}
+            onOpen={(id) => {
+              chats.open(id);
+              setPanelOpen(false);
+            }} />
           <Documents documents={documents} error={documentsError} uploads={uploads}
             onFiles={addFiles} onDelete={removeDocument} onReload={loadDocuments} />
-          {PROVIDERS[llm?.provider] && (
-            <p className="hint privacy">
+          <p className="hint privacy">
+            Chats are saved on the computer that runs Cognexa.{" "}
+            {PROVIDERS[llm?.provider] && (<>
               Answers are written by {llm.model} on {PROVIDERS[llm.provider]}. Your questions and
               the matching parts of your documents are sent there.
-            </p>
-          )}
+            </>)}
+          </p>
         </div>
       </header>
 
       <main>
         <div className="conversation">
-          {exchanges.length === 0 && (
+          {chats.failure && (
+            <div className="failure" role="alert">
+              <p>{chats.failure}</p>
+              <button type="button" onClick={chats.retry}>Try again</button>
+            </div>
+          )}
+          {!chats.isLoaded && !chats.failure && <p className="waiting">Opening the chat…</p>}
+          {!chats.openId && (
             <div className="welcome">
               <h2>{empty ? "Add a document to start" : "What do you want to know?"}</h2>
               <p>
@@ -238,7 +179,7 @@ export default function App() {
         </div>
         <p className="visually-hidden" role="status">
           {last?.status === "waiting" && "Looking for an answer"}
-          {last?.status === "done" && "Answer ready"}
+          {last?.fresh && last.status === "done" && "Answer ready"}
         </p>
 
         <form className="ask" onSubmit={submit}>
@@ -251,7 +192,7 @@ export default function App() {
                 submit(event);
               }
             }} />
-          <button type="submit" className="primary" disabled={busy || !draft.trim()}>Ask</button>
+          <button type="submit" className="primary" disabled={busy || !chats.isLoaded || !draft.trim()}>Ask</button>
         </form>
       </main>
       {dragging && <div className="drop-note" aria-hidden="true">Drop to add to your documents</div>}

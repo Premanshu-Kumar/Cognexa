@@ -9,6 +9,9 @@ Endpoints:
     DELETE /api/documents/<id> — Remove a document
     POST /api/search      — Semantic search over indexed chunks
     POST /api/chat        — Full RAG chat (via JEV orchestrator or direct RAG)
+    GET  /api/conversations — List saved conversations
+    GET  /api/conversations/<id> — Open a saved conversation
+    DELETE /api/conversations/<id> — Delete a saved conversation
     GET  /api/health      — Health check
     GET  /api/jev/status  — JEV orchestrator status (Phase 3)
 """
@@ -24,6 +27,8 @@ from typing import Any, Dict, List
 
 from flask import Blueprint, request, jsonify, current_app
 from werkzeug.exceptions import HTTPException
+
+from backend.conversations import VALID_ID
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +57,38 @@ def _remove_upload(document_id: str) -> None:
             os.remove(path)
         except OSError:
             logger.warning("Could not remove stored file: %s", path)
+
+
+def _save_exchange(
+    conversation_id: str, response: Dict[str, Any], results: List[Dict[str, Any]]
+) -> bool:
+    """
+    Save an answer to its conversation. Failed answers are not saved, and a
+    problem with saving never costs the user the answer.
+    """
+    store = current_app.config.get("CONVERSATIONS")
+    if store is None or response.get("warning"):
+        return False
+    try:
+        store.add_exchange(conversation_id, response["question"], {
+            "answer": response["answer"],
+            "provider": response["provider"],
+            "jev": {"verification": (response["jev"] or {}).get("verification")},
+            "results": [
+                {
+                    "text": hit.get("text", ""),
+                    "metadata": {
+                        key: hit.get("metadata", {}).get(key)
+                        for key in ("source", "page", "document_id")
+                    },
+                }
+                for hit in results
+            ],
+        })
+        return True
+    except Exception:
+        logger.exception("Could not save the conversation")
+        return False
 
 
 def _json_body() -> Dict[str, Any]:
@@ -266,6 +303,8 @@ def chat():
           "min_similarity": 0.25,        # optional
           "session_id": "...",           # optional, continues a chat; send
                                          # back the one from the last response
+          "save": true,                  # optional, keeps the exchange under
+                                         # /api/conversations/<session_id>
           "history": [                  # optional multi-turn context
             {"role": "user", "content": "..."},
             {"role": "assistant", "content": "..."}
@@ -322,6 +361,12 @@ def chat():
     else:
         session_id = session_id.strip()
 
+    save = data.get("save") is True
+    if save and not VALID_ID.fullmatch(session_id):
+        return jsonify({
+            "error": "To save a chat, session_id may only contain letters, digits, - and _"
+        }), 400
+
     # Optional conversation history
     history: List[Dict[str, str]] = data.get("history") or data.get("conversation_history") or []
     if history and not isinstance(history, list):
@@ -370,6 +415,11 @@ def chat():
             if result.get("error"):
                 response["warning"] = result["error"]
 
+            if save:
+                response["saved"] = _save_exchange(
+                    session_id, response, result.get("results", [])
+                )
+
             return jsonify(response), 200
 
         # ── Fallback: direct RAG pipeline (JEV disabled) ────
@@ -405,6 +455,12 @@ def chat():
 
         if result.get("error"):
             response["warning"] = result["error"]
+
+        if save:
+            response["session_id"] = session_id
+            response["saved"] = _save_exchange(
+                session_id, response, result.get("results", [])
+            )
 
         return jsonify(response), 200
 
@@ -449,6 +505,35 @@ def delete_document(document_id: str):
         "document_id": document_id,
         "chunks_deleted": result["deleted_count"],
     }), 200
+
+
+# ── Saved conversations ──────────────────────────────────────
+
+@api_bp.route("/conversations", methods=["GET"])
+def list_conversations():
+    """List saved conversations, the most recently used first."""
+    return jsonify({"conversations": current_app.config["CONVERSATIONS"].list()}), 200
+
+
+@api_bp.route("/conversations/<conversation_id>", methods=["GET"])
+def get_conversation(conversation_id: str):
+    """Return a saved conversation with its questions and answers."""
+    conversation = current_app.config["CONVERSATIONS"].get(conversation_id)
+    if conversation is None:
+        return jsonify({"error": "This chat doesn't exist any more."}), 404
+    return jsonify(conversation), 200
+
+
+@api_bp.route("/conversations/<conversation_id>", methods=["DELETE"])
+def delete_conversation(conversation_id: str):
+    """Delete a saved conversation, and what JEV remembers of it."""
+    deleted = current_app.config["CONVERSATIONS"].delete(conversation_id)
+    orchestrator = current_app.config.get("ORCHESTRATOR")
+    if orchestrator is not None:
+        orchestrator.forget_session(conversation_id)
+    if not deleted:
+        return jsonify({"error": "This chat doesn't exist any more."}), 404
+    return jsonify({"message": "Conversation deleted", "id": conversation_id}), 200
 
 
 # ── JEV Status (Phase 3) ────────────────────────────────────
