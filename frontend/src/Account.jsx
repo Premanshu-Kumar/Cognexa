@@ -2,9 +2,10 @@ import { useState } from "react";
 
 import { changePassword, deletePerson, getPeople, logOut } from "./api.js";
 import DeletableRow from "./DeletableRow.jsx";
+import { describeLimit } from "./limits.js";
 import Password from "./Password.jsx";
 
-export default function Account({ user, onLogout }) {
+export default function Account({ user, limit, onLogout }) {
   const [error, setError] = useState("");
 
   async function leave() {
@@ -25,6 +26,12 @@ export default function Account({ user, onLogout }) {
         <button type="button" className="quiet" onClick={leave}>Log out</button>
       </p>
       {error && <p className="problem" role="alert">{error}</p>}
+      {limit && (
+        <p className="hint">
+          {describeLimit(limit)}
+          {!limit.message && " Each one comes back after 24 hours."}
+        </p>
+      )}
       <ChangePassword user={user} />
       {user.admin && <People user={user} />}
     </section>

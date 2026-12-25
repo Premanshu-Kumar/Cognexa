@@ -33,6 +33,7 @@ from flask import Blueprint, Response, request, jsonify, current_app, g
 from werkzeug.exceptions import HTTPException
 
 from backend.conversations import VALID_ID
+from backend.limits import LimitReached
 from backend.rag.generation import OnEvent
 
 logger = logging.getLogger(__name__)
@@ -342,6 +343,7 @@ def chat():
         200 with answer, sources, citations (document and page), model metadata,
         session_id and JEV orchestration metadata (when JEV is enabled).
         400 on validation error.
+        429 if this person can't ask more questions for now.
         500 on internal error.
 
         With "stream", 200 and one JSON object per line instead::
@@ -429,16 +431,46 @@ def chat():
         "save": save,
         "owner": _owner(),
     }
-    if data.get("stream") is True:
-        return _stream_answer(options)
+    limits = current_app.config.get("LIMITS")
     try:
+        options["taken"] = limits.take(g.user) if limits else None
+        if data.get("stream") is True:
+            return _stream_answer(options)
         return jsonify(_answer(**options)), 200
+    except LimitReached as reached:
+        return jsonify({"error": str(reached)}), 429
     except Exception:
         logger.exception("Chat error")
         return jsonify({"error": "Chat failed"}), 500
 
 
-def _answer(
+def _used_ai(response: Dict[str, Any]) -> bool:
+    """Whether an answer cost a request. Small talk, for example, doesn't."""
+    if (response["jev"] or {}).get("intent_method") == "llm":
+        return True
+    return (
+        response["provider"] not in (None, "system", "stub")
+        and response["result_count"] > 0
+        and "warning" not in response
+    )
+
+
+def _answer(taken: Optional[int], **options: Any) -> Dict[str, Any]:
+    """
+    Answer a question and return the body of the response. ``taken`` is given
+    back to the person's limit if the AI wasn't used or had a problem.
+    """
+    counts = False
+    try:
+        response = _respond(**options)
+        counts = _used_ai(response)
+        return response
+    finally:
+        if taken is not None and not counts:
+            current_app.config["LIMITS"].give_back(taken)
+
+
+def _respond(
     *,
     question: str,
     top_k: int,
@@ -450,7 +482,6 @@ def _answer(
     owner: Optional[int],
     on_event: Optional[OnEvent] = None,
 ) -> Dict[str, Any]:
-    """Answer a question and return the body of the response."""
     settings = {
         "question": question,
         "top_k": top_k,

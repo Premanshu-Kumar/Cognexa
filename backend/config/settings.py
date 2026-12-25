@@ -8,6 +8,7 @@ with sensible defaults for development.
 import os
 import secrets
 from pathlib import Path
+from typing import Optional
 
 from dotenv import load_dotenv
 
@@ -91,6 +92,18 @@ PORT = int(os.getenv("PORT", "5000"))
 
 # Lets anyone who can open the page create an account. The first one always can.
 ALLOW_SIGN_UP = os.getenv("ALLOW_SIGN_UP", "1") == "1"
+
+
+def _limit(name: str, default: str) -> Optional[int]:
+    """A number, or None (no limit) if the setting is empty."""
+    value = os.getenv(name, default).strip()
+    return int(value) if value else None
+
+
+# Limits for 24 hours. The admin has none.
+QUESTIONS_PER_PERSON = _limit("QUESTIONS_PER_PERSON", "10")
+QUESTIONS_TOGETHER = _limit("QUESTIONS_TOGETHER", "30")
+NEW_ACCOUNTS_PER_DAY = _limit("NEW_ACCOUNTS_PER_DAY", "20")
 
 # Other websites whose pages may use the API for a person who is logged in.
 # Cognexa's own page doesn't need this.

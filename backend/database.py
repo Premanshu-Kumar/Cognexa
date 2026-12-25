@@ -1,8 +1,8 @@
 """
 Database
 ========
-The SQLite file with accounts and saved chats. They share a file, so that
-deleting an account also deletes its chats.
+The SQLite file with accounts, saved chats and the count of questions. They
+share a file, so that deleting an account also deletes its chats.
 """
 
 from __future__ import annotations
@@ -40,6 +40,12 @@ CREATE TABLE IF NOT EXISTS exchanges (
     created_at      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS exchanges_by_conversation ON exchanges(conversation_id);
+CREATE TABLE IF NOT EXISTS questions_asked (
+    id       INTEGER PRIMARY KEY,
+    -- Questions of a deleted account still count for everyone together
+    user_id  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    asked_at REAL NOT NULL
+);
 """
 
 

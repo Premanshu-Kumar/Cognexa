@@ -112,6 +112,7 @@ JEV (Judge → Execute → Verify) decides **how each question should be handled
 - The first account is the admin, who can delete other accounts with their chats
 - Passwords are stored as scrypt hashes, and guessing them is slowed down
 - Sign-up can be switched off
+- Limits on questions and new accounts, so that visitors can't use up all AI requests
 
 ### 📄 Document Knowledge Base
 
@@ -290,7 +291,7 @@ into:
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/api/health` | Health check, the only one here that needs no login |
-| GET, POST | `/api/account` | See who is logged in, or create an account |
+| GET, POST | `/api/account` | See who is logged in and how many questions they have left, or create an account |
 | PUT | `/api/account/password` | Change your password |
 | POST | `/api/login`, `/api/logout` | Log in or out; the login is kept in a cookie |
 | GET | `/api/people` | List accounts (admin) |
@@ -424,7 +425,7 @@ Metrics ([results so far](#-evaluation)):
 - Authentication ✅
 - Database integration
 - API security
-- Rate limiting
+- Rate limiting ✅
 - Logging
 - Monitoring
 - Error tracking
@@ -444,6 +445,7 @@ Metrics ([results so far](#-evaluation)):
 │   ├── app.py         # Starts everything
 │   ├── server.py      # Web server that keeps connections open
 │   ├── accounts.py    # Accounts, passwords and logins
+│   ├── limits.py      # How many questions people can ask
 │   ├── database.py    # The SQLite file with accounts and chats
 │   ├── conversations.py  # Saved chats
 │   └── web.py         # Serves the built chat page
@@ -562,8 +564,8 @@ chats that were saved before Cognexa had a login. So create yours before others 
 page.
 
 After that, **anyone who can open the page can sign up, read, add and delete documents, and
-use your AI requests.** Set `ALLOW_SIGN_UP=0` in `.env` and restart Cognexa to stop new
-accounts.
+use some of your AI requests.** Set `ALLOW_SIGN_UP=0` in `.env` and restart Cognexa to stop
+new accounts.
 
 If someone forgets their password, set a new one on the computer that runs Cognexa:
 
@@ -571,6 +573,21 @@ If someone forgets their password, set a new one on the computer that runs Cogne
 python -m backend.accounts "their name"
 docker compose exec cognexa python -m backend.accounts "their name"     # with Docker
 ```
+
+### Limits
+
+These settings in `.env` keep visitors from using up your AI requests. They count the last
+24 hours, and the admin has no limit. Leave one empty to switch it off.
+
+| Setting | Default | Limits |
+|---|---|---|
+| `QUESTIONS_PER_PERSON` | 10 | Questions of one person |
+| `QUESTIONS_TOGETHER` | 30 | Questions of everyone but the admin |
+| `NEW_ACCOUNTS_PER_DAY` | 20 | New accounts |
+
+Only answers written by the AI count, not greetings or failed answers. One question takes
+about 2 to 4 AI requests. Groq's free tier allows about 100 a day, so 30 questions usually
+leave some for the admin, but that isn't guaranteed.
 
 ### Saved chats
 
@@ -674,12 +691,12 @@ Phase 3  ██████████████████░░  In progre
 Phase 4  ████████░░░░░░░░░░░░  Started
 Phase 5  ████████████████████  Completed
 Phase 6  ████████░░░░░░░░░░░░  Started
-Phase 7  ████░░░░░░░░░░░░░░░░  Started
+Phase 7  ██████░░░░░░░░░░░░░░  Started
 ```
 
 ### Latest Milestone
 
-**Phase 7 — Docker and accounts ✅**
+**Phase 7 — Docker, accounts and limits ✅**
 
 ### Next Milestone
 
