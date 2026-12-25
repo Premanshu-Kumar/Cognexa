@@ -7,7 +7,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ── Cognexa ───────────────────────────────────────────────────
-FROM python:3.13-slim
+FROM python:3.13-slim AS cognexa
 WORKDIR /app
 
 # The CPU build of torch is much smaller than the default one for Linux
@@ -44,3 +44,15 @@ HEALTHCHECK --start-period=2m --start-interval=2s CMD ["python", "-c", \
 # Python only stops cleanly for this signal (the same as Ctrl+C)
 STOPSIGNAL SIGINT
 CMD ["python", "backend/app.py"]
+
+# ── For Fly.io ────────────────────────────────────────────────
+# Its storage belongs to root. So this starts as root, only to hand /data over, and
+# then runs Cognexa as its own user, like above.
+FROM cognexa AS fly
+USER root
+ENTRYPOINT ["sh", "-c", "chown cognexa: /data && export HOME=/home/cognexa && \
+    exec setpriv --reuid=cognexa --regid=cognexa --init-groups \"$@\"", "--"]
+CMD ["python", "backend/app.py"]
+
+# ── Everywhere else ───────────────────────────────────────────
+FROM cognexa

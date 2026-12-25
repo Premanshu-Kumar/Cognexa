@@ -205,6 +205,19 @@ class TestSignUpAndLogin:
         assert "Try again in 5 minutes" in refused.get_json()["error"]
         assert log_in("Nobody", PASSWORD).status_code == 403  # others aren't affected
 
+    @pytest.mark.parametrize("header, other_visitor", [("Fly-Client-IP", 403), ("", 429)])
+    def test_behind_a_proxy(self, make_app, header, other_visitor):
+        """Someone else's wrong passwords don't keep the owner out, if the proxy is known."""
+        app = make_app(CLIENT_ADDRESS_HEADER=header)
+        join(app, "Asha")
+
+        def try_from(address):
+            return app.test_client().post(
+                "/api/login", json={"name": "Asha", "password": "wrong password"},
+                headers={"Fly-Client-IP": address}).status_code
+        assert [try_from("1.1.1.1") for _ in range(6)] == [403] * 5 + [429]
+        assert try_from("2.2.2.2") == other_visitor
+
     def test_attempts_are_forgotten(self, monkeypatch):
         clock = [0.0]
         monkeypatch.setattr("backend.api.login.time.monotonic", lambda: clock[0])

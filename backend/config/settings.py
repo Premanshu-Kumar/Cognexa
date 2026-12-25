@@ -90,6 +90,10 @@ SECRET_KEY = os.getenv("SECRET_KEY") or secrets.token_hex(32)
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "5000"))
 
+# Behind a proxy, the header in which it names the visitor's address. Only set it
+# if the proxy always overwrites this header, or visitors could make one up.
+CLIENT_ADDRESS_HEADER = os.getenv("CLIENT_ADDRESS_HEADER", "").strip()
+
 # Lets anyone who can open the page create an account. The first one always can.
 ALLOW_SIGN_UP = os.getenv("ALLOW_SIGN_UP", "1") == "1"
 

@@ -77,18 +77,21 @@ def require_login(
     sign_up: bool = True,
     origins: Sequence[str] = (),
     accounts_a_day: Optional[int] = None,
+    address_header: str = "",
 ) -> None:
     """
     Let only people with an account use the app.
 
     ``sign_up`` lets anyone create one, but all of them together no more than
     ``accounts_a_day``. ``origins`` are other websites whose pages may send
-    requests for the person who is logged in.
+    requests for the person who is logged in. ``address_header`` is where a
+    proxy names the visitor's address.
     """
     app.config["ACCOUNTS"] = accounts
     app.config["SIGN_UP"] = sign_up
     app.config["ACCOUNTS_A_DAY"] = accounts_a_day
     app.config["LOGIN_ATTEMPTS"] = Attempts()
+    app.config["ADDRESS_HEADER"] = address_header
     app.register_blueprint(accounts_bp)
 
     @app.before_request
@@ -141,7 +144,9 @@ def _check_password(
 ) -> Tuple[Optional[User], Optional[Tuple[Response, int]]]:
     """Return the account, or the response that says why not."""
     attempts = current_app.config["LOGIN_ATTEMPTS"]
-    key = (request.remote_addr, name.strip().casefold())
+    header = current_app.config["ADDRESS_HEADER"]
+    address = (header and request.headers.get(header)) or request.remote_addr
+    key = (address, name.strip().casefold())
     minutes = attempts.wait(key)
     if minutes:
         unit = "minute" if minutes == 1 else "minutes"
