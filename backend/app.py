@@ -77,6 +77,7 @@ def create_app() -> Flask:
         sign_up=settings.ALLOW_SIGN_UP,
         origins=settings.CORS_ORIGINS,
         accounts_a_day=settings.NEW_ACCOUNTS_PER_DAY,
+        address_header=settings.CLIENT_ADDRESS_HEADER,
     )
     app.config["CONVERSATIONS"] = ConversationStore(settings.CONVERSATIONS_DB)
 

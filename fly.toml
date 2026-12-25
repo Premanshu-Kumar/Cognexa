@@ -1,0 +1,49 @@
+# Puts Cognexa online with Fly.io. The steps are in README.md, under "Put it online".
+
+# Your own name for it. The address becomes https://<name>.fly.dev
+app = "change-this-name"
+primary_region = "sin"  # Singapore. "fly platform regions" lists the others
+
+[build]
+  dockerfile = "Dockerfile"
+  build-target = "fly"
+
+# Not for secrets: keys are set with "fly secrets set"
+[env]
+  # The search models are in the image, so nothing has to be downloaded
+  HF_HUB_OFFLINE = "1"
+  # Everyone reaches Cognexa through Fly.io. This says who it was.
+  CLIENT_ADDRESS_HEADER = "Fly-Client-IP"
+
+# Documents, accounts and chats
+[mounts]
+  source = "cognexa_data"
+  destination = "/data"
+  initial_size = "1gb"
+
+[http_service]
+  internal_port = 5000
+  force_https = true
+  # Sleeps when nobody uses it, because only the time awake costs money
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 20
+    hard_limit = 50
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/api/health"
+    grace_period = "2m"
+    interval = "30s"
+    timeout = "10s"
+
+# Fly.io slows down a shared processor that is busy for more than a few seconds: "1x"
+# to 6% of its speed, "4x" to 25%. Starting Cognexa takes about 8 busy seconds.
+# Sleep mode isn't meant for more than 2 GB.
+[[vm]]
+  size = "shared-cpu-4x"
+  memory = "2gb"

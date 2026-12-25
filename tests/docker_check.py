@@ -22,6 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PORT = "5099"
+FLY = "cognexa-check-fly"
 URL = f"http://127.0.0.1:{PORT}"
 # Added to compose.yaml. Offline, so it only works if the image has the search models.
 CHANGES = "services: {cognexa: {environment: {LLM_PROVIDER: stub, HF_HUB_OFFLINE: '1'}}}"
@@ -51,6 +52,34 @@ def upload(path: Path) -> None:
     head = f'--x\r\nContent-Disposition: form-data; name="file"; filename="{path.name}"\r\n\r\n'
     ask("/api/upload", head.encode() + path.read_bytes() + b"\r\n--x--\r\n",
         "multipart/form-data; boundary=x")
+
+
+def check_fly() -> None:
+    """Start the version for Fly.io like it does: with storage that belongs to root."""
+    subprocess.run(["docker", "build", "-q", "--target", "fly", "-t", "cognexa-fly", "."],
+                   cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
+    subprocess.run([
+        "docker", "run", "-d", "--name", FLY, "--tmpfs", "/data:mode=755", "--memory", "2g",
+        "--cpus", "1", "-e", "LLM_PROVIDER=stub", "-e", "HF_HUB_OFFLINE=1",
+        "-p", f"127.0.0.1:{PORT}:5000", "cognexa-fly",
+    ], stdout=subprocess.DEVNULL, check=True)
+    start = time.monotonic()
+    while True:
+        try:
+            ask("/api/health")
+            break
+        except OSError:
+            if time.monotonic() - start > 180:
+                raise
+            time.sleep(1)
+    print(f"      (the Fly.io version started in {time.monotonic() - start:.0f} s)")
+    status = subprocess.run(["docker", "exec", FLY, "cat", "/proc/1/status"],
+                            stdout=subprocess.PIPE, text=True, check=True).stdout
+    ids = next(line for line in status.splitlines() if line.startswith("Uid:")).split()[1:]
+    check("on Fly.io, it doesn't run as root", "0" not in ids)
+    ask("/api/account", json.dumps({"name": "Visitor", "password": secrets.token_hex()}).encode())
+    upload(ROOT / "evaluation" / "corpus" / "code-of-conduct.txt")
+    check("on Fly.io, it can use the storage", "code-of-conduct" in ask("/api/documents"))
 
 
 def check(what: str, passed: bool) -> None:
@@ -93,11 +122,15 @@ def main() -> None:
         check("the login is kept", '"Visitor"' in ask("/api/account"))
         check("documents are kept", policy.name in ask("/api/documents"))
         check("chats are kept", QUESTION in ask("/api/conversations/docker-check"))
+        compose("down")
+        check_fly()
     except BaseException:
-        subprocess.run(["docker", "logs", "--tail", "40", "cognexa-check-cognexa-1"])
+        for name in ("cognexa-check-cognexa-1", FLY):
+            subprocess.run(["docker", "logs", "--tail", "40", name])
         raise
     finally:
         compose("down", "--volumes")
+        subprocess.run(["docker", "rm", "--force", "--volumes", FLY], capture_output=True)
 
 
 if __name__ == "__main__":

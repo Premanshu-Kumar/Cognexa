@@ -430,7 +430,7 @@ Metrics ([results so far](#-evaluation)):
 - Monitoring
 - Error tracking
 - CI/CD (automatic tests ✅, deployment planned)
-- Cloud deployment
+- Cloud deployment (prepared for Fly.io)
 
 ---
 
@@ -456,6 +456,7 @@ Metrics ([results so far](#-evaluation)):
 ├── .env.example       # Settings to copy to .env
 ├── Dockerfile         # Builds Cognexa and its page into one image
 ├── compose.yaml       # Starts that image and keeps its data
+├── fly.toml           # Settings to put it online with Fly.io
 └── requirements.txt
 ```
 
@@ -489,7 +490,7 @@ Metrics ([results so far](#-evaluation)):
 - GitHub
 - Docker
 - GitHub Actions (automatic tests)
-- Cloud deployment — planned
+- Fly.io (prepared)
 
 ---
 
@@ -529,6 +530,45 @@ docker compose up -d --build
 
 Both keep your documents and chats. To delete all of them as well, stop Cognexa with
 `docker compose down --volumes`.
+
+### Put it online
+
+[`fly.toml`](fly.toml) has the settings for [Fly.io](https://fly.io). Its free plan includes
+$5 of usage a month once you add a card, about 170 hours awake in Singapore. Cognexa sleeps
+when nobody uses it. **If you use more than $5, Fly.io bills the whole month**, about $19 if
+it is awake all the time. The Billing page shows your usage.
+
+1. Install Fly.io's tool, [flyctl](https://docs.fly.io/flyctl/install), and sign up with
+   `fly auth signup`.
+2. Choose a name and write it into the `app` line of `fly.toml`. Then create the app, with
+   the same name:
+
+   ```bash
+   fly apps create the-name
+   fly config validate --strict
+   ```
+
+3. Save your AI key. Fly.io keeps it encrypted, and it stays out of your files. Type this
+   where nobody sees your screen; the key also ends up in your terminal's history:
+
+   ```bash
+   fly secrets set --stage GROQ_API_KEY=your-key
+   ```
+
+4. Put it online. One machine is enough, and a second one would have its own, empty storage:
+
+   ```bash
+   fly deploy --ha=false
+   ```
+
+5. Open `https://the-name.fly.dev` right away and create your account. **The first account is
+   the admin.**
+
+Only add documents that everyone may read: anyone can sign up. To stop that, or to change
+another setting, add it under `[env]` in `fly.toml` and deploy again.
+
+`fly deploy --ha=false` also updates Cognexa. To take it offline and **delete everything in
+it**, use `fly apps destroy the-name`. Fly.io keeps daily copies of the storage for 5 days.
 
 ### Without Docker
 
@@ -572,6 +612,7 @@ If someone forgets their password, set a new one on the computer that runs Cogne
 ```bash
 python -m backend.accounts "their name"
 docker compose exec cognexa python -m backend.accounts "their name"     # with Docker
+fly ssh console --pty -u cognexa -C "sh -c 'cd /app && python -m backend.accounts name'"  # on Fly.io
 ```
 
 ### Limits
