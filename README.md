@@ -3,11 +3,11 @@
 > An intelligent, domain-specific AI knowledge assistant that combines **Retrieval-Augmented Generation (RAG)** with **JEV-based orchestration** to provide grounded, context-aware answers from private document collections.
 
 ![Python](https://img.shields.io/badge/Python-3.9%2B-blue)
-![React](https://img.shields.io/badge/React-18%2B-61DAFB)
+![React](https://img.shields.io/badge/React-19-61DAFB)
 ![Flask](https://img.shields.io/badge/Flask-Backend-black)
 ![RAG](https://img.shields.io/badge/AI-RAG-purple)
 ![JEV](https://img.shields.io/badge/AI-JEV-orange)
-![Status](https://img.shields.io/badge/Phase%202-Completed-success)
+![Status](https://img.shields.io/badge/Phase%205-In%20progress-orange)
 ![License](https://img.shields.io/badge/License-Apache%202.0-blue)
 
 ---
@@ -25,8 +25,7 @@
 - [Technology Stack](#-technology-stack)
 - [Current Status](#-current-status)
 - [Getting Started](#-getting-started)
-- [API Endpoints](#-api-endpoints)
-- [Example Workflow](#-example-workflow)
+- [API Endpoints](#api-endpoints)
 - [Evaluation](#-evaluation)
 - [Future Enhancements](#-future-enhancements)
 - [Resume Description](#-resume-description)
@@ -35,6 +34,8 @@
 ---
 
 # 🚀 Overview
+
+![The chat page: each answer has a Verified badge, and the sentence it rests on is highlighted beside it](docs/chat-page.png)
 
 The **Domain-Specific Q&A Chatbot** is a full-stack AI application designed to answer questions from a user's private knowledge base.
 
@@ -85,7 +86,7 @@ Relevant document sources are returned alongside answers.
 
 ### 🔹 JEV Orchestration
 
-The next development stage introduces JEV as an orchestration layer that can determine **how a user query should be handled**.
+JEV (Judge → Execute → Verify) decides **how each question should be handled**, and checks the answer before it is shown.
 
 ---
 
@@ -93,9 +94,16 @@ The next development stage introduces JEV as an orchestration layer that can det
 
 ## ✅ Currently Implemented
 
+### 🖥️ Chat Page
+
+- The document's own sentence is highlighted beside each answer
+- "Verified" badge that says what was checked and what was found
+- Add documents by button or drag and drop, and delete them
+- Works on phones, by keyboard, and in light or dark mode
+
 ### 📄 Document Knowledge Base
 
-- Upload PDF/TXT documents
+- Upload PDF, Word and text documents
 - Extract document text
 - Split documents into chunks
 - Generate embeddings
@@ -136,114 +144,40 @@ A stub/fallback mode is also available when an API key is not configured.
 
 ---
 
-# 🤖 Planned JEV Capabilities
-
-JEV will be introduced as an orchestration layer rather than replacing the existing RAG pipeline.
-
-Planned capabilities include:
-
-- Query intent detection
-- Intelligent workflow selection
-- RAG tool routing
-- Query rewriting
-- Multi-step retrieval
-- Agentic reasoning
-- Conversation-aware routing
-- Source verification
-- Future summary/comparison workflows
-
----
-
 # 🏗️ System Architecture
 
-## Current Architecture — Phase 2
-
 ```text
-                 ┌─────────────────────┐
-                 │   React Frontend    │
-                 │     Phase 3         │
-                 └──────────┬──────────┘
-                            │
-                            ▼
-                 ┌─────────────────────┐
-                 │     Flask API       │
-                 └──────────┬──────────┘
-                            │
-                            ▼
-                 ┌─────────────────────┐
-                 │    RAG Pipeline     │
-                 └──────────┬──────────┘
-                            │
-              ┌─────────────┼─────────────┐
-              ▼             ▼             ▼
-        Document       Embeddings      Retrieval
-        Processing        Model          Layer
-              │             │             │
-              └─────────────┼─────────────┘
-                            ▼
-                       ChromaDB
-                            │
-                            ▼
-                          LLM
-                            │
-                            ▼
-                  Grounded Response
+              React chat page
+                     │
+                     ▼
+                 Flask API
+                     │
+                     ▼
+        ┌─────────────────────────┐
+        │    JEV Orchestrator     │
+        │                         │
+        │  Judge    what is asked │
+        │  Execute  the right tool│
+        │  Verify   the answer    │
+        └────────────┬────────────┘
+                     │
+        ┌────────────┼────────────┐
+        ▼            ▼            ▼
+     RAG tool     Summary     Comparison
+        │            │            │
+        └────────────┼────────────┘
+                     ▼
+               RAG pipeline
+                     │
+        ┌────────────┼────────────┐
+        ▼            ▼            ▼
+     Search      Reranking       LLM
+ (ChromaDB and   (local model)  (Groq or
+   keywords)                     OpenAI)
 ```
 
----
-
-# 🤖 Target Architecture — RAG + JEV
-
-The next architecture introduces JEV between the API and the existing RAG system.
-
-```text
-                       USER
-                         │
-                         ▼
-                ┌─────────────────┐
-                │  React Frontend │
-                └────────┬────────┘
-                         │
-                         ▼
-                ┌─────────────────┐
-                │    Flask API    │
-                └────────┬────────┘
-                         │
-                         ▼
-              ┌─────────────────────┐
-              │   JEV Orchestrator  │
-              │                     │
-              │ • Intent Detection  │
-              │ • Query Routing     │
-              │ • Workflow Select.  │
-              │ • Agent Control     │
-              └──────────┬──────────┘
-                         │
-             ┌───────────┼───────────┐
-             │           │           │
-             ▼           ▼           ▼
-        ┌────────┐  ┌──────────┐ ┌────────────┐
-        │RAG Tool│  │ Summary  │ │ Comparison │
-        │        │  │ Workflow │ │  Workflow  │
-        └────┬───┘  └──────────┘ └────────────┘
-             │
-             ▼
-       ┌──────────────┐
-       │ RAG Pipeline │
-       └──────┬───────┘
-              │
-       ┌──────┼─────────┐
-       ▼      ▼         ▼
-   Retriever  Context   Generator
-       │      │         │
-       └──────┼─────────┘
-              ▼
-             LLM
-              │
-              ▼
-     Grounded Answer
-       + Citations
-```
+If an answer isn't supported by the documents, JEV has it written again once. If that
+fails too, it says so instead of showing the answer.
 
 ---
 
@@ -287,7 +221,7 @@ The existing RAG implementation remains the foundation of the project.
 
 ## Why JEV?
 
-JEV is planned as an **orchestration layer** on top of the existing RAG system.
+JEV is an **orchestration layer** on top of the existing RAG system.
 
 The goal is not to replace RAG.
 
@@ -431,19 +365,21 @@ Grounded Response
 
 # Phase 5 — Premium Frontend 🚧
 
-**Status: Planned**
+**Status: In progress**
 
-- Modern chat interface
-- Document management dashboard
-- Upload interface
-- Source citation cards
-- Retrieval score visualization
-- Conversation history
-- Agent activity indicator
-- JEV workflow status
-- Responsive design
-- Dark/light theme
+### Implemented
+
+- Chat page with follow-up questions
+- Upload, list and delete documents
+- Sources beside each answer, with the matching sentence highlighted
+- Verification badge
+- Responsive design, light and dark theme
+
+### Remaining
+
+- Saved conversations (a chat is kept until its tab is closed)
 - Streaming responses
+- Search scores and JEV workflow status on the page
 
 ---
 
@@ -485,45 +421,20 @@ Metrics:
 # 📁 Project Structure
 
 ```text
-Domain-Specific-Q-A-Chatbot-RAG/
-│
 ├── backend/
-│   ├── agents/                  # Phase 3 — JEV
-│   │   ├── __init__.py
-│   │   ├── orchestrator.py
-│   │   ├── router.py
-│   │   └── tools.py
-│   │
-│   ├── api/
-│   │   └── routes.py
-│   │
-│   ├── config/
-│   │   └── settings.py
-│   │
-│   ├── rag/
-│   │   ├── chunking.py
-│   │   ├── embeddings.py
-│   │   ├── generation.py
-│   │   ├── ingestion.py
-│   │   ├── pipeline.py
-│   │   └── retrieval.py
-│   │
-│   └── app.py
-│
-├── tests/
-│   ├── test_pipeline.py
-│   ├── test_phase2.py
-│   ├── test_jev_orchestrator.py
-│   ├── test_jev_router.py
-│   └── test_agentic_rag.py
-│
-├── requirements.txt
-├── .env.example
-├── docker-compose.yml
-└── README.md
+│   ├── agents/        # JEV: intent, routing, tools, memory, verification
+│   ├── api/           # REST endpoints
+│   ├── config/        # Settings, read from .env
+│   ├── rag/           # Reading files, chunking, search, reranking, generation
+│   ├── app.py         # Starts everything
+│   └── web.py         # Serves the built chat page
+├── frontend/
+│   └── src/           # Chat page (React)
+├── evaluation/        # Test questions, sample policies, results
+├── tests/             # Backend tests
+├── .env.example       # Settings to copy to .env
+└── requirements.txt
 ```
-
-> `agents/` and the JEV-specific tests are part of the planned Phase 3 implementation.
 
 ---
 
@@ -539,23 +450,63 @@ Domain-Specific-Q-A-Chatbot-RAG/
 - Sentence Transformers
 - Embeddings
 - ChromaDB
-- LangChain components where applicable
+- LangChain text splitters
 - OpenAI
 - Groq
 - JEV orchestration
 
 ### Frontend
 - React
-- JavaScript / TypeScript
-- HTML5
-- CSS3
+- JavaScript
+- Vite
+- CSS
 
 ### DevOps
-- Docker
-- Docker Compose
 - GitHub
+- Docker — planned
 - CI/CD — planned
 - Cloud deployment — planned
+
+---
+
+# ⚡ Getting Started
+
+You need Python 3.9 or newer, and Node.js 20.19+ or 22.12+ to build the chat page.
+
+```bash
+git clone https://github.com/Premanshu-Kumar/Cognexa.git
+cd Cognexa
+python -m venv venv
+source venv/bin/activate          # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env              # Windows: copy .env.example .env
+```
+
+Open `.env` and set either `GROQ_API_KEY` (free tier available) or `OPENAI_API_KEY`, and
+leave the other one empty. With both empty, Cognexa shows the closest pages but writes no
+answers.
+
+Build the page once, then start Cognexa and open <http://localhost:5000>:
+
+```bash
+cd frontend
+npm install
+npm run build
+cd ..
+python backend/app.py
+```
+
+The first start downloads two small search models. There is no login yet, so run it only
+on your own computer. Your questions and the matching parts of your documents are sent to
+the AI provider you choose.
+
+To work on the page, keep `python backend/app.py` running and use `npm run dev` in
+`frontend/`. To run the tests:
+
+```bash
+pytest                            # backend
+cd frontend && npm test           # chat page
+```
 
 ---
 
@@ -637,18 +588,18 @@ Phase 1  ████████████████████  Completed
 Phase 2  ████████████████████  Completed
 Phase 3  ██████████████████░░  In progress
 Phase 4  ██████░░░░░░░░░░░░░░  Started
-Phase 5  ░░░░░░░░░░░░░░░░░░░░  Planned
+Phase 5  ████████████░░░░░░░░  In progress
 Phase 6  ░░░░░░░░░░░░░░░░░░░░  Planned
 Phase 7  ░░░░░░░░░░░░░░░░░░░░  Planned
 ```
 
-### Current Milestone
+### Latest Milestone
 
-**Phase 2 — Core RAG Engine: Completed ✅**
+**Phase 5 — Chat page with sources and verification ✅**
 
 ### Next Milestone
 
-**Phase 3 — JEV Orchestration 🚧**
+**Phase 5 — Saved conversations and streaming answers**
 
 ---
 

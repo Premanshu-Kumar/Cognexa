@@ -99,10 +99,16 @@ def http_error(exc: HTTPException):
 def health():
     """Simple liveness probe."""
     jev_enabled = current_app.config.get("JEV_ENABLED", False)
+    generator = getattr(current_app.config.get("PIPELINE"), "generator", None)
     return jsonify({
         "status": "ok",
         "message": "RAG Chatbot API is running",
         "jev_enabled": jev_enabled,
+        # Tells users where their questions go; "stub" means no AI key is set
+        "llm": {
+            "provider": getattr(generator, "provider", None),
+            "model": getattr(generator, "model_name", None),
+        },
     }), 200
 
 

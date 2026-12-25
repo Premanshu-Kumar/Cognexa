@@ -36,6 +36,7 @@ from flask_cors import CORS
 from backend.config import settings
 from backend.api.routes import api_bp
 from backend.rag.pipeline import IndexingPipeline
+from backend.web import register_frontend
 from backend.agents.orchestrator import JEVOrchestrator
 
 
@@ -115,16 +116,16 @@ def create_app() -> Flask:
     # ── Register blueprints ─────────────────────────────────
     app.register_blueprint(api_bp)
 
-    # ── Root route ──────────────────────────────────────────
-    @app.route("/")
-    def index():
-        jev_status = "enabled" if app.config.get("JEV_ENABLED") else "disabled"
-        return {
+    # ── Web page, and a description of the API ──────────────
+    register_frontend(
+        app,
+        folder=os.path.join(PROJECT_ROOT, "frontend", "dist"),
+        api_info={
             "name": "RAG Chatbot API",
             "version": "0.3.0",
             "status": "running",
             "phase": "Phase 3 — JEV Orchestration",
-            "jev": jev_status,
+            "jev": "enabled" if settings.JEV_ENABLED else "disabled",
             "endpoints": {
                 "health": "/api/health",
                 "upload": "/api/upload  [POST]",
@@ -134,7 +135,8 @@ def create_app() -> Flask:
                 "delete_document": "/api/documents/<document_id>  [DELETE]",
                 "jev_status": "/api/jev/status  [GET]",
             },
-        }
+        },
+    )
 
     logger.info("Flask app created ✓")
     return app
