@@ -87,7 +87,7 @@ Relevant document sources are returned alongside answers.
 
 ### 🔹 JEV Orchestration
 
-JEV (Judge → Execute → Verify) decides **how each question should be handled**, and checks the answer before it is shown.
+JEV (Judge → Execute → Verify) decides **how each question should be handled**, and checks the answer against your documents. Until it passes, the page marks it as a draft.
 
 ---
 
@@ -98,6 +98,7 @@ JEV (Judge → Execute → Verify) decides **how each question should be handled
 ### 🖥️ Chat Page
 
 - The document's own sentence is highlighted beside each answer
+- Answers appear while they are written, marked as a draft until they are checked
 - "Verified" badge that says what was checked and what was found
 - Chats are saved, so you can reopen them after closing the page or restarting Cognexa
 - Add documents by button or drag and drop, and delete them
@@ -284,7 +285,7 @@ into:
 | GET | `/api/documents` | List indexed documents |
 | DELETE | `/api/documents/<document_id>` | Remove a document |
 | POST | `/api/search` | Semantic search |
-| POST | `/api/chat` | Ask a question, with citations; `"save": true` keeps the answer |
+| POST | `/api/chat` | Ask a question, with citations; `"save": true` keeps the answer, `"stream": true` sends it while it is written |
 | GET | `/api/conversations` | List saved chats |
 | GET | `/api/conversations/<id>` | Open a saved chat |
 | DELETE | `/api/conversations/<id>` | Delete a saved chat |
@@ -378,12 +379,12 @@ Grounded Response
 - Upload, list and delete documents
 - Sources beside each answer, with the matching sentence highlighted
 - Verification badge
+- Streaming answers: a draft that fails the check is replaced
 - Saved conversations: list, reopen, continue and delete
 - Responsive design, light and dark theme
 
 ### Remaining
 
-- Streaming responses
 - Search scores and JEV workflow status on the page
 
 ---
@@ -588,7 +589,6 @@ python -m evaluation.verify       # tests the Verify step; --llm adds the LLM ch
 - Knowledge graph integration
 - Personalized knowledge bases
 - Advanced evaluation datasets
-- Streaming responses
 - Voice interaction
 - Multimodal document understanding
 - Enterprise authentication
@@ -604,18 +604,18 @@ Phase 1  ████████████████████  Completed
 Phase 2  ████████████████████  Completed
 Phase 3  ██████████████████░░  In progress
 Phase 4  ████████░░░░░░░░░░░░  Started
-Phase 5  ███████████████░░░░░  In progress
+Phase 5  ██████████████████░░  In progress
 Phase 6  ████████░░░░░░░░░░░░  Started
 Phase 7  █░░░░░░░░░░░░░░░░░░░  Started
 ```
 
 ### Latest Milestone
 
-**Phase 5 — Saved conversations ✅**
+**Phase 5 — Streaming answers ✅**
 
 ### Next Milestone
 
-**Phase 5 — Streaming answers**
+**Phase 5 — Search scores and JEV workflow status on the page**
 
 ---
 

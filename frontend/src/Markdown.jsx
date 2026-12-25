@@ -1,3 +1,5 @@
+import { memo } from "react";
+
 import { parseBlocks, parseInline } from "./markdown.js";
 
 function Inline({ text, parts = parseInline(text) }) {
@@ -48,7 +50,8 @@ function Table({ header, rows }) {
   );
 }
 
-export default function Markdown({ text }) {
+// Kept while other answers are being written
+export default memo(function Markdown({ text }) {
   return parseBlocks(text).map((block, i) => {
     switch (block.type) {
       case "heading":
@@ -63,4 +66,4 @@ export default function Markdown({ text }) {
         return <p key={i}><Inline text={block.text} /></p>;
     }
   });
-}
+});

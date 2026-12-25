@@ -21,14 +21,17 @@ from __future__ import annotations
 import glob
 import os
 import logging
+import queue
 import re
+import threading
 import uuid
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from flask import Blueprint, request, jsonify, current_app
+from flask import Blueprint, Response, request, jsonify, current_app
 from werkzeug.exceptions import HTTPException
 
 from backend.conversations import VALID_ID
+from backend.rag.generation import OnEvent
 
 logger = logging.getLogger(__name__)
 
@@ -305,6 +308,8 @@ def chat():
                                          # back the one from the last response
           "save": true,                  # optional, keeps the exchange under
                                          # /api/conversations/<session_id>
+          "stream": true,                # optional, sends the answer while it
+                                         # is written (see below)
           "history": [                  # optional multi-turn context
             {"role": "user", "content": "..."},
             {"role": "assistant", "content": "..."}
@@ -316,6 +321,17 @@ def chat():
         session_id and JEV orchestration metadata (when JEV is enabled).
         400 on validation error.
         500 on internal error.
+
+        With "stream", 200 and one JSON object per line instead::
+
+            {"type": "status", "status": "writing"}     # a draft starts
+            {"type": "text", "text": "Employees get "}  # its next piece
+            {"type": "status", "status": "checking"}    # it is being verified
+            {"type": "status", "status": "rewriting"}   # it failed: drop it
+            {"type": "done", "response": {...}}         # as without "stream"
+            {"type": "error", "error": "Chat failed"}   # instead of "done"
+
+        Drafts are unverified. Only the answer in "done" counts.
     """
     data = _json_body()
 
@@ -381,92 +397,99 @@ def chat():
             if role in ("user", "assistant") and isinstance(content, str) and content.strip():
                 clean_history.append({"role": role, "content": content.strip()[:2000]})
 
+    options = {
+        "question": question,
+        "top_k": top_k,
+        "min_similarity": min_similarity,
+        "history": clean_history or None,
+        "session_id": session_id,
+        "include_chunks": bool(data.get("include_chunks", False)),
+        "save": save,
+    }
+    if data.get("stream") is True:
+        return _stream_answer(options)
     try:
-        # ── JEV Orchestration path (Phase 3) ────────────────
-        orchestrator = current_app.config.get("ORCHESTRATOR")
-
-        if orchestrator is not None:
-            result = orchestrator.orchestrate(
-                question=question,
-                top_k=top_k,
-                min_similarity=min_similarity,
-                conversation_history=clean_history or None,
-                session_id=session_id,
-            )
-
-            response: Dict[str, Any] = {
-                "question": question,
-                "answer": result.get("answer", ""),
-                "sources": result.get("sources", []),
-                "citations": _citations(result.get("results", [])),
-                "result_count": result.get("result_count", 0),
-                "model": result.get("model"),
-                "provider": result.get("provider"),
-                "tokens_used": result.get("tokens_used"),
-                "session_id": session_id,
-                "jev": result.get("jev"),
-            }
-
-            # Optionally include retrieved chunks
-            include_chunks = data.get("include_chunks", False)
-            if include_chunks and "results" in result:
-                response["results"] = result["results"]
-
-            if result.get("error"):
-                response["warning"] = result["error"]
-
-            if save:
-                response["saved"] = _save_exchange(
-                    session_id, response, result.get("results", [])
-                )
-
-            return jsonify(response), 200
-
-        # ── Fallback: direct RAG pipeline (JEV disabled) ────
-        pipeline = current_app.config["PIPELINE"]
-        result = pipeline.query(
-            question=question,
-            top_k=top_k,
-            min_similarity=min_similarity,
-            conversation_history=clean_history or None,
-        )
-
-        if not result.get("success"):
-            return jsonify({
-                "error": result.get("error", "Query failed"),
-            }), 400
-
-        response = {
-            "question": result["question"],
-            "answer": result["answer"],
-            "sources": result.get("sources", []),
-            "citations": _citations(result.get("results", [])),
-            "result_count": result.get("result_count", 0),
-            "model": result.get("model"),
-            "provider": result.get("provider"),
-            "tokens_used": result.get("tokens_used"),
-            "session_id": None,  # sessions need JEV
-            "jev": None,  # JEV disabled
-        }
-
-        include_chunks = data.get("include_chunks", False)
-        if include_chunks:
-            response["results"] = result.get("results", [])
-
-        if result.get("error"):
-            response["warning"] = result["error"]
-
-        if save:
-            response["session_id"] = session_id
-            response["saved"] = _save_exchange(
-                session_id, response, result.get("results", [])
-            )
-
-        return jsonify(response), 200
-
+        return jsonify(_answer(**options)), 200
     except Exception:
         logger.exception("Chat error")
         return jsonify({"error": "Chat failed"}), 500
+
+
+def _answer(
+    *,
+    question: str,
+    top_k: int,
+    min_similarity: float,
+    history: Optional[List[Dict[str, str]]],
+    session_id: str,
+    include_chunks: bool,
+    save: bool,
+    on_event: Optional[OnEvent] = None,
+) -> Dict[str, Any]:
+    """Answer a question and return the body of the response."""
+    settings = {
+        "question": question,
+        "top_k": top_k,
+        "min_similarity": min_similarity,
+        "conversation_history": history,
+        "on_event": on_event,
+    }
+    orchestrator = current_app.config.get("ORCHESTRATOR")
+    if orchestrator is not None:
+        result = orchestrator.orchestrate(**settings, session_id=session_id)
+    else:
+        # JEV disabled: plain RAG. Sessions need JEV, unless the chat is saved.
+        result = current_app.config["PIPELINE"].query(**settings)
+
+    results = result.get("results", [])
+    response: Dict[str, Any] = {
+        "question": question,
+        "answer": result.get("answer", ""),
+        "sources": result.get("sources", []),
+        "citations": _citations(results),
+        "result_count": result.get("result_count", 0),
+        "model": result.get("model"),
+        "provider": result.get("provider"),
+        "tokens_used": result.get("tokens_used"),
+        "session_id": session_id if orchestrator is not None or save else None,
+        "jev": result.get("jev"),
+    }
+    if include_chunks:
+        response["results"] = results
+    if result.get("error"):
+        response["warning"] = result["error"]
+    if save:
+        response["saved"] = _save_exchange(session_id, response, results)
+    return response
+
+
+def _stream_answer(options: Dict[str, Any]) -> Response:
+    """
+    Answer a question while telling the client what happens, one JSON object
+    per line. The last line is {"type": "done", "response": ...} with the same
+    body as without streaming, or {"type": "error", "error": "..."}.
+    """
+    app = current_app._get_current_object()
+    events: queue.SimpleQueue = queue.SimpleQueue()
+
+    def work() -> None:
+        try:
+            with app.app_context():
+                response = _answer(**options, on_event=events.put)
+            events.put({"type": "done", "response": response})
+        except Exception:
+            logger.exception("Chat error")
+            events.put({"type": "error", "error": "Chat failed"})
+        events.put(None)
+
+    # In a thread of its own, the answer is finished and saved even if the
+    # client has gone away
+    threading.Thread(target=work, name="answer", daemon=True).start()
+    return Response(
+        (app.json.dumps(event) + "\n" for event in iter(events.get, None)),
+        mimetype="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 # ── Document management ──────────────────────────────────────

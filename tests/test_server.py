@@ -16,7 +16,7 @@ import sys
 import threading
 
 import pytest
-from flask import Flask, request
+from flask import Flask, Response, request
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -44,6 +44,14 @@ def app():
         app.release.wait(20)
         return "slow"
 
+    @app.route("/pieces")
+    def pieces():
+        def write():
+            yield "first\n"
+            app.release.wait(20)
+            yield "second\n"
+        return Response(write(), mimetype="application/x-ndjson")
+
     @app.route("/receive", methods=["POST"])
     def receive():
         return str(len(request.get_data()))
@@ -59,7 +67,14 @@ def connect(app):
     addresses = getattr(running, "effective_listen", None) or [
         (running.effective_host, running.effective_port)
     ]
-    threading.Thread(target=running.run, daemon=True).start()
+
+    def serve():
+        try:
+            running.run()
+        except OSError:
+            pass  # closed below, while it was listening
+
+    threading.Thread(target=serve, daemon=True).start()
     connections = []
 
     def _connect(address=0):
@@ -126,6 +141,15 @@ def test_page_stays_usable_while_answers_are_written(app, connect):
     for _ in range(server.THREADS - 1):
         assert app.waiting.acquire(timeout=10)
     assert ask(connect(), "/quick")[1] == b"quick"
+
+
+def test_text_is_sent_as_soon_as_it_is_written(app, connect):
+    connection = connect()
+    connection.request("GET", "/pieces")
+    response = connection.getresponse()
+    assert response.readline() == b"first\n"  # the rest isn't written yet
+    app.release.set()
+    assert response.read() == b"second\n"
 
 
 def test_file_that_is_too_large_gets_the_apps_own_message(connect):

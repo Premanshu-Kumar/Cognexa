@@ -14,19 +14,26 @@ async function send(path, options) {
   return fetch(path, options);
 }
 
-async function request(path, options) {
+async function open(path, options) {
   let response;
   try {
     response = await send(`/api${path}`, options);
   } catch {
     throw new Error("Can't reach the Cognexa server. Check that it's running, then try again.");
   }
-  const body = await response.json().catch(() => null);
-  if (!response.ok || body === null) {
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
     const reason = body?.details || body?.error;
     throw new Error(reason || `The server had a problem (error ${response.status}).`);
   }
-  return body;
+  return response;
+}
+
+async function request(path, options) {
+  const response = await open(path, options);
+  return response.json().catch(() => {
+    throw new Error("The server sent something this page can't read. Reload the page.");
+  });
 }
 
 export const getHealth = () => request("/health");
@@ -49,8 +56,10 @@ export const getChat = (id) => request(`/conversations/${encodeURIComponent(id)}
 export const deleteChat = (id) =>
   request(`/conversations/${encodeURIComponent(id)}`, { method: "DELETE" });
 
-export const askQuestion = (question, chatId, history) =>
-  request("/chat", {
+// Calls onEvents with what happens until the answer is complete, then returns
+// the response. The events are described at the chat endpoint in routes.py.
+export async function askQuestion(question, chatId, history, onEvents) {
+  const response = await open("/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -59,5 +68,26 @@ export const askQuestion = (question, chatId, history) =>
       include_chunks: true,
       session_id: chatId,
       save: true,
+      stream: true,
     }),
   });
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let unfinished = "";
+  let last;
+  // To the end, even after the answer, or the browser counts the request as aborted
+  for (;;) {
+    const { done, value } = await reader.read().catch(() => ({ done: true }));
+    if (done) break;
+    const lines = (unfinished + value).split("\n");
+    unfinished = lines.pop();
+    const events = lines.map((line) => JSON.parse(line));
+    last = events.at(-1) || last;
+    if (events.length) onEvents(events);
+  }
+  if (last?.type === "done") return last.response;
+  throw new Error(
+    last?.type === "error"
+      ? "Cognexa had a problem with this question. Try again in a moment."
+      : "The connection to Cognexa was lost before the answer was finished. Check that it's running, then ask again.",
+  );
+}

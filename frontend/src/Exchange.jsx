@@ -1,9 +1,16 @@
 import { useEffect, useState } from "react";
 
 import { pageLabel } from "./evidence.js";
+import { readable } from "./exchange.js";
 import Markdown from "./Markdown.jsx";
 
-function Waiting() {
+const STAGES = {
+  searching: "Searching your documents…",
+  writing: "Writing the answer…",
+  rewriting: "The first draft had something your documents don't support. Writing it again…",
+};
+
+function Waiting({ stage = "searching" }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), 8000);
@@ -13,7 +20,7 @@ function Waiting() {
     <p className="waiting">
       {slow
         ? "Still working. This can take up to a minute when the AI service is busy."
-        : "Reading your documents and checking the answer…"}
+        : STAGES[stage]}
     </p>
   );
 }
@@ -68,21 +75,30 @@ function Evidence({ evidence }) {
 }
 
 export default function Exchange({ exchange, onRetry, canRetry }) {
-  const { question, status, answer, evidence, check, error, fresh, unsaved } = exchange;
+  const { question, status, draft, evidence, check, error, fresh, unsaved } = exchange;
+  const drafting = Boolean(draft?.text);
+  const text = drafting ? readable(draft.text) : exchange.answer;
   return (
     <article className={fresh ? "exchange fresh" : "exchange"} id={`exchange-${exchange.id}`}>
       <h2>{question}</h2>
-      <div className="answer" aria-busy={status === "waiting"}>
-        {status === "waiting" && <Waiting />}
+      <div className={drafting ? "answer draft" : "answer"} aria-busy={status === "waiting"}>
+        {status === "waiting" && !drafting && <Waiting stage={draft?.stage} />}
         {status === "failed" && (
           <div className="failure" role="alert">
             <p>{error}</p>
             <button type="button" onClick={onRetry} disabled={!canRetry}>Ask again</button>
           </div>
         )}
+        {text && <Markdown text={text} />}
+        {drafting && (
+          <p className="waiting">
+            {draft.stage === "checking"
+              ? "Checking this draft against your documents…"
+              : "This is a draft. It isn’t checked yet."}
+          </p>
+        )}
         {status === "done" && (
           <>
-            {answer && <Markdown text={answer} />}
             {check && <Check check={check} />}
             {unsaved && (
               <p className="problem">

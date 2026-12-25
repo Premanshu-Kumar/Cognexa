@@ -20,9 +20,14 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
+
+# Told what happens while an answer is made, for showing it as it is written:
+#   {"type": "status", "status": "writing" | "rewriting" | "checking"}
+#   {"type": "text", "text": "..."}    the next piece of the current draft
+OnEvent = Callable[[Dict[str, Any]], None]
 
 # ── Prompt templates ─────────────────────────────────────────
 
@@ -171,6 +176,7 @@ class Generator:
         conversation_history: Optional[List[Dict[str, str]]] = None,
         rejected_answer: str = "",
         problems: Optional[List[str]] = None,
+        on_event: Optional[OnEvent] = None,
     ) -> Dict[str, Any]:
         """
         Generate an answer for *query* grounded in *context*.
@@ -183,6 +189,7 @@ class Generator:
                                   [{"role": "user"|"assistant", "content": "..."}].
             rejected_answer:      Earlier answer to correct, if this is a retry.
             problems:             What was wrong with it.
+            on_event:             Gets the text piece by piece, if given.
 
         Returns:
             Dict with keys:
@@ -204,7 +211,8 @@ class Generator:
             return self._stub_generate(query, context, sources)
 
         return self._llm_generate(
-            query, context, sources, conversation_history, rejected_answer, problems
+            query, context, sources, conversation_history, rejected_answer, problems,
+            on_event,
         )
 
     # ── LLM call ─────────────────────────────────────────────
@@ -217,6 +225,7 @@ class Generator:
         conversation_history: Optional[List[Dict[str, str]]] = None,
         rejected_answer: str = "",
         problems: Optional[List[str]] = None,
+        on_event: Optional[OnEvent] = None,
     ) -> Dict[str, Any]:
         user_content = USER_PROMPT_TEMPLATE.format(
             context=context.strip(),
@@ -244,14 +253,22 @@ class Generator:
             )
 
         try:
-            response = self._client.chat.completions.create(
-                model=self.model_name,
-                messages=messages,
-                temperature=self.temperature,
+            request = {
+                "model": self.model_name,
+                "messages": messages,
+                "temperature": self.temperature,
                 **completion_options(self.model_name, self.max_tokens),
-            )
-            answer = response.choices[0].message.content.strip()
-            tokens = getattr(response.usage, "total_tokens", None)
+            }
+            if on_event:
+                on_event({
+                    "type": "status",
+                    "status": "rewriting" if rejected_answer else "writing",
+                })
+                answer, tokens = self._stream(request, on_event)
+            else:
+                response = self._client.chat.completions.create(**request)
+                answer = response.choices[0].message.content.strip()
+                tokens = getattr(response.usage, "total_tokens", None)
 
             logger.info(
                 "LLM answer generated (provider=%s, tokens=%s)",
@@ -279,6 +296,25 @@ class Generator:
                 "tokens_used": None,
                 "error": str(exc),
             }
+
+    def _stream(
+        self, request: Dict[str, Any], on_event: OnEvent
+    ) -> Tuple[str, Optional[int]]:
+        """Pass on the text as it arrives. Returns all of it and the tokens used."""
+        parts: List[str] = []
+        tokens = None
+        with self._client.chat.completions.create(
+            **request, stream=True, stream_options={"include_usage": True}
+        ) as chunks:
+            for chunk in chunks:
+                if chunk.usage:
+                    tokens = chunk.usage.total_tokens
+                # The last chunk has no choices, and those with reasoning no content
+                text = chunk.choices[0].delta.content if chunk.choices else None
+                if text:
+                    parts.append(text)
+                    on_event({"type": "text", "text": text})
+        return "".join(parts).strip(), tokens
 
     # ── Stub (no API key) ────────────────────────────────────
 
