@@ -1,0 +1,29 @@
+# Start: docker compose up -d      Stop: docker compose down
+name: cognexa  # so that the saved data is found again if this folder is renamed
+
+services:
+  cognexa:
+    build: .
+    image: cognexa
+    ports:
+      # Cognexa has no login yet, so only this computer can open it. Windows can refuse
+      # a browser's connection; then the browser tries the second address.
+      - "127.0.0.1:${PORT:-5000}:5000"
+      - "[::1]:${PORT:-5000}:5000"  # delete this line if Docker can't use IPv6 here
+    env_file:
+      - path: .env
+        required: false
+    # Settings in .env that only make sense outside the container
+    environment:
+      HOST: 0.0.0.0
+      PORT: "5000"
+      FLASK_DEBUG: "0"
+      UPLOAD_FOLDER: /data/uploads
+      VECTORSTORE_DIR: /data/vectorstore
+      CONVERSATIONS_DB: /data/conversations.db
+    volumes:
+      - data:/data
+    restart: unless-stopped
+
+volumes:
+  data:

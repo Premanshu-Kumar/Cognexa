@@ -19,7 +19,7 @@ load_dotenv()
 # ──────────────────────────────────────────────
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
-UPLOAD_FOLDER = str(BASE_DIR / "uploads")
+UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER", str(BASE_DIR / "uploads"))
 VECTORSTORE_DIR = os.getenv("VECTORSTORE_DIR", str(BASE_DIR / "vectorstore"))
 CONVERSATIONS_DB = os.getenv("CONVERSATIONS_DB", str(BASE_DIR / "data" / "conversations.db"))
 

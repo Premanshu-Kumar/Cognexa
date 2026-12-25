@@ -406,7 +406,7 @@ Metrics ([results so far](#-evaluation)):
 
 **Status: Started**
 
-- Docker
+- Docker ✅
 - Production configuration
 - Authentication
 - Database integration
@@ -437,6 +437,8 @@ Metrics ([results so far](#-evaluation)):
 ├── evaluation/        # Test questions, sample policies, results
 ├── tests/             # Backend tests
 ├── .env.example       # Settings to copy to .env
+├── Dockerfile         # Builds Cognexa and its page into one image
+├── compose.yaml       # Starts that image and keeps its data
 └── requirements.txt
 ```
 
@@ -468,7 +470,7 @@ Metrics ([results so far](#-evaluation)):
 
 ### DevOps
 - GitHub
-- Docker — planned
+- Docker
 - GitHub Actions (automatic tests)
 - Cloud deployment — planned
 
@@ -476,20 +478,50 @@ Metrics ([results so far](#-evaluation)):
 
 # ⚡ Getting Started
 
-You need Python 3.10 or newer, and Node.js 20.19+ or 22.12+ to build the chat page.
-
 ```bash
 git clone https://github.com/Premanshu-Kumar/Cognexa.git
 cd Cognexa
-python -m venv venv
-source venv/bin/activate          # Windows: venv\Scripts\activate
-pip install -r requirements.txt
 cp .env.example .env              # Windows: copy .env.example .env
 ```
 
 Open `.env` and set either `GROQ_API_KEY` (free tier available) or `OPENAI_API_KEY`, and
 leave the other one empty. With both empty, Cognexa shows the closest pages but writes no
 answers.
+
+There is no login yet, so run Cognexa only on your own computer. Your questions and the
+matching parts of your documents are sent to the AI provider you choose.
+
+### With Docker
+
+You only need [Docker](https://docs.docker.com/get-started/get-docker/). Run this, then open
+<http://localhost:5000>:
+
+```bash
+docker compose up -d
+```
+
+The first time, this downloads about 760 MB, which can take several minutes. If port 5000 is
+taken, set another `PORT` in `.env`.
+
+`docker compose down` stops Cognexa. To update it:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Both keep your documents and chats. To delete all of them as well, stop Cognexa with
+`docker compose down --volumes`.
+
+### Without Docker
+
+You need Python 3.10 or newer, and Node.js 20.19+ or 22.12+ to build the chat page.
+
+```bash
+python -m venv venv
+source venv/bin/activate          # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+```
 
 Build the page once, then start Cognexa and open <http://localhost:5000>:
 
@@ -501,17 +533,20 @@ cd ..
 python backend/app.py
 ```
 
-The first start downloads two small search models. There is no login yet, so run it only
-on your own computer. Your questions and the matching parts of your documents are sent to
-the AI provider you choose.
-
-Chats, including the passages they quote, are saved in `data/conversations.db` on the
-computer that runs Cognexa. Anyone who can open the page can read them. Deleting a document
-doesn't remove its quotes from saved chats; delete those chats too.
+The first start downloads two small search models. Documents and chats are saved in this
+folder, separately from those of the Docker version.
 
 If the page loads blank or doesn't open, reload it and check that `.env` says
 `FLASK_DEBUG=0`. Windows sometimes refuses a browser's connection, and debug mode makes
 that far more likely.
+
+### Saved chats
+
+Chats, including the passages they quote, are saved on the computer that runs Cognexa.
+Anyone who can open the page can read them. Deleting a document doesn't remove its quotes
+from saved chats; delete those chats too.
+
+### Development
 
 To work on the page, keep `python backend/app.py` running and use `npm run dev` in
 `frontend/`. To run the tests:
@@ -519,6 +554,7 @@ To work on the page, keep `python backend/app.py` running and use `npm run dev` 
 ```bash
 pytest                            # backend
 cd frontend && npm test           # chat page
+python tests/docker_check.py      # the Docker version, with its own port and data
 ```
 
 GitHub also runs them for every pull request and every change to `main`.
