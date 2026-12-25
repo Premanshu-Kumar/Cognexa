@@ -266,12 +266,11 @@ input:focus-visible { outline: none; border-bottom-width: 3px; margin-bottom: -1
 .ask {
   position: sticky;
   bottom: 0;
-  display: flex;
-  align-items: flex-end;
-  gap: 0.6rem;
   padding: 0.75rem 3rem 1.5rem;
   background: linear-gradient(transparent, var(--paper) 0.75rem);
 }
+.ask .hint { margin: 0; padding: 0.5rem 0 0.4rem; }
+.ask-row { display: flex; align-items: flex-end; gap: 0.6rem; }
 .ask textarea {
   flex: 0 1 38rem;
   min-width: 0;

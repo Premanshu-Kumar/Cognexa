@@ -38,6 +38,7 @@ from backend.config import settings
 from backend.api.login import require_login
 from backend.api.routes import api_bp
 from backend.conversations import ConversationStore
+from backend.limits import QuestionLimits
 from backend.rag.pipeline import IndexingPipeline
 from backend.web import register_frontend
 from backend.agents.orchestrator import JEVOrchestrator
@@ -75,6 +76,7 @@ def create_app() -> Flask:
         AccountStore(settings.CONVERSATIONS_DB),
         sign_up=settings.ALLOW_SIGN_UP,
         origins=settings.CORS_ORIGINS,
+        accounts_a_day=settings.NEW_ACCOUNTS_PER_DAY,
     )
     app.config["CONVERSATIONS"] = ConversationStore(settings.CONVERSATIONS_DB)
 
@@ -102,6 +104,14 @@ def create_app() -> Flask:
     )
     app.config["PIPELINE"] = pipeline
     logger.info("RAG pipeline initialized ✓")
+
+    # Without an AI service there is nothing to use up
+    if pipeline.generator.provider != "stub":
+        app.config["LIMITS"] = QuestionLimits(
+            settings.CONVERSATIONS_DB,
+            per_person=settings.QUESTIONS_PER_PERSON,
+            together=settings.QUESTIONS_TOGETHER,
+        )
 
     # ── Initialize JEV Orchestrator (Phase 3) ────────────────
     if settings.JEV_ENABLED:

@@ -4,7 +4,8 @@ Login
 Accounts over HTTP, and the check that everything else needs one.
 
 Endpoints:
-    GET  /api/account          — Who is logged in, and whether people can sign up
+    GET  /api/account          — Who is logged in, how many questions they have
+                                 left, and whether people can sign up
     POST /api/account          — Create an account, and log in
     PUT  /api/account/password — Change your password
     POST /api/login            — Log in
@@ -71,16 +72,22 @@ class Attempts:
 
 
 def require_login(
-    app: Flask, accounts: AccountStore, sign_up: bool = True, origins: Sequence[str] = ()
+    app: Flask,
+    accounts: AccountStore,
+    sign_up: bool = True,
+    origins: Sequence[str] = (),
+    accounts_a_day: Optional[int] = None,
 ) -> None:
     """
     Let only people with an account use the app.
 
-    ``sign_up`` lets anyone create one. ``origins`` are other websites whose
-    pages may send requests for the person who is logged in.
+    ``sign_up`` lets anyone create one, but all of them together no more than
+    ``accounts_a_day``. ``origins`` are other websites whose pages may send
+    requests for the person who is logged in.
     """
     app.config["ACCOUNTS"] = accounts
     app.config["SIGN_UP"] = sign_up
+    app.config["ACCOUNTS_A_DAY"] = accounts_a_day
     app.config["LOGIN_ATTEMPTS"] = Attempts()
     app.register_blueprint(accounts_bp)
 
@@ -150,14 +157,16 @@ def _check_password(
 
 @accounts_bp.errorhandler(AccountError)
 def account_error(error: AccountError):
-    return jsonify({"error": str(error)}), 400
+    return jsonify({"error": str(error)}), error.status
 
 
 @accounts_bp.route("/account", methods=["GET"])
 def show():
     first = current_app.config["ACCOUNTS"].is_empty()
+    limits = current_app.config.get("LIMITS")
     return jsonify({
         "user": g.user,
+        "questions": limits.state(g.user) if limits and g.user else None,
         "first": first,
         "sign_up": first or current_app.config["SIGN_UP"],
     }), 200
@@ -167,7 +176,10 @@ def show():
 def sign_up():
     name, password = _name_and_password()
     user = current_app.config["ACCOUNTS"].create(
-        name, password, only_first=not current_app.config["SIGN_UP"]
+        name,
+        password,
+        only_first=not current_app.config["SIGN_UP"],
+        most_a_day=current_app.config["ACCOUNTS_A_DAY"],
     )
     return _logged_in(user, 201)
 

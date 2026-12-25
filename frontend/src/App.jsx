@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import Account from "./Account.jsx";
-import { deleteDocument, getDocuments, getHealth, uploadDocument } from "./api.js";
+import { deleteDocument, getAccount, getDocuments, getHealth, uploadDocument } from "./api.js";
 import Chats from "./Chats.jsx";
 import Documents from "./Documents.jsx";
 import Exchange from "./Exchange.jsx";
+import { describeLimit, isLow } from "./limits.js";
 import { useChats } from "./useChats.js";
 
 const PROVIDERS = { groq: "Groq", openai: "OpenAI" };
@@ -16,12 +17,15 @@ export default function App({ user, onLogout }) {
   const [documentsError, setDocumentsError] = useState("");
   const [uploads, setUploads] = useState([]);
   const [llm, setLlm] = useState(null);
+  const [limit, setLimit] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const input = useRef(null);
 
   const { exchanges, busy, ask } = chats;
   const last = exchanges[exchanges.length - 1];
+  // Not twice, if the last question was refused for the same reason
+  const showLimit = isLow(limit) && (!limit.message || last?.error !== limit.message);
 
   const loadDocuments = useCallback(async () => {
     try {
@@ -36,6 +40,11 @@ export default function App({ user, onLogout }) {
     loadDocuments();
     getHealth().then((health) => setLlm(health.llm), () => {});
   }, [loadDocuments]);
+
+  useEffect(() => {
+    // At the start, and after each question. The server checks it in any case.
+    if (!busy) getAccount().then((account) => setLimit(account.questions), () => {});
+  }, [busy]);
 
   useEffect(() => {
     // Show a new question, or the end of a chat that was opened
@@ -134,7 +143,7 @@ export default function App({ user, onLogout }) {
             }} />
           <Documents documents={documents} error={documentsError} uploads={uploads}
             onFiles={addFiles} onDelete={removeDocument} onReload={loadDocuments} />
-          <Account user={user} onLogout={onLogout} />
+          <Account user={user} limit={limit} onLogout={onLogout} />
           <p className="hint privacy">
             Everyone with an account can read, add and delete the documents. Your chats are saved
             on the computer that runs Cognexa, and other people can’t open them here.{" "}
@@ -186,16 +195,20 @@ export default function App({ user, onLogout }) {
         </p>
 
         <form className="ask" onSubmit={submit}>
-          <label htmlFor="question" className="visually-hidden">Your question</label>
-          <textarea id="question" ref={input} rows={1} maxLength={4000} value={draft} autoFocus
-            placeholder={exchanges.length ? "Ask a follow-up" : "Ask a question"}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                submit(event);
-              }
-            }} />
-          <button type="submit" className="primary" disabled={busy || !chats.isLoaded || !draft.trim()}>Ask</button>
+          {showLimit && <p id="limit" className="hint">{describeLimit(limit)}</p>}
+          <div className="ask-row">
+            <label htmlFor="question" className="visually-hidden">Your question</label>
+            <textarea id="question" ref={input} rows={1} maxLength={4000} value={draft} autoFocus
+              aria-describedby={showLimit ? "limit" : undefined}
+              placeholder={exchanges.length ? "Ask a follow-up" : "Ask a question"}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  submit(event);
+                }
+              }} />
+            <button type="submit" className="primary" disabled={busy || !chats.isLoaded || !draft.trim()}>Ask</button>
+          </div>
         </form>
       </main>
       {dragging && <div className="drop-note" aria-hidden="true">Drop to add to your documents</div>}

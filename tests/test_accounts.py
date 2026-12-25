@@ -129,7 +129,7 @@ class TestNothingWithoutLogin:
         join(app, "Asha")
         stranger = app.test_client()
         assert stranger.get("/api/account").get_json() == {
-            "user": None, "first": False, "sign_up": True}
+            "user": None, "questions": None, "first": False, "sign_up": True}
         assert stranger.get("/api/health").status_code == 200
         assert stranger.get("/api/nothing").status_code == 404
 

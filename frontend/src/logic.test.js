@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { closestPages, findEvidence, pageLabel, splitSentences } from "./evidence.js";
 import { follow, fromSaved, readable, toHistory, toResult } from "./exchange.js";
+import { describeLimit, isLow } from "./limits.js";
 import { parseBlocks, parseInline } from "./markdown.js";
 import { describeSteps } from "./steps.js";
 import { describeCheck, describeFailure } from "./verification.js";
@@ -330,4 +331,13 @@ test("a draft that stops inside a bold phrase is still readable", () => {
   assert.equal(readable("You get **22 days** a year"), "You get **22 days** a year");
   assert.equal(readable("You get **"), "You get");
   assert.equal(readable("**Leave**\n22 days"), "**Leave**\n22 days");
+});
+
+test("people see how many questions they have left", () => {
+  const limit = (left, of, shared = false, message = null) => ({ left, of, shared, message });
+  assert.equal(describeLimit(limit(7, 10)), "7 of 10 questions left.");
+  assert.equal(describeLimit(limit(1, 30, true)), "1 question left for everyone together.");
+  assert.equal(describeLimit(limit(0, 10, false, "Ask again in 5 minutes.")), "Ask again in 5 minutes.");
+  assert.equal(describeLimit(null), ""); // the admin
+  assert.deepEqual([limit(4, 10), limit(3, 10), limit(0, 0), null].map(isLow), [false, true, true, false]);
 });

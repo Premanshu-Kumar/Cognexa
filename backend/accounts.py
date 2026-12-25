@@ -17,7 +17,7 @@ import sys
 import time
 import unicodedata
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from getpass import getpass
 from typing import Any, Dict, List, Optional
 
@@ -34,6 +34,12 @@ User = Dict[str, Any]
 
 class AccountError(Exception):
     """Something the person can put right. The message is meant for them."""
+
+    status = 400
+
+
+class TooManyAccounts(AccountError):
+    status = 429
 
 
 def _clean(name: str) -> str:
@@ -79,10 +85,16 @@ class AccountStore:
         with closing(database.connect(self.path)) as db:
             return db.execute("SELECT 1 FROM users").fetchone() is None
 
-    def create(self, name: str, password: str, only_first: bool = False) -> User:
+    def create(
+        self,
+        name: str,
+        password: str,
+        only_first: bool = False,
+        most_a_day: Optional[int] = None,
+    ) -> User:
         """
         Create an account. The first one is the admin, and gets the chats that
-        were saved before there was a login.
+        were saved before there was a login. ``most_a_day`` limits the others.
         """
         name = _clean(name)
         if not _NAME.fullmatch(name):
@@ -90,6 +102,7 @@ class AccountStore:
                 "Use a name of 2 to 40 characters: letters, digits, spaces and . _ - @"
             )
         password_hash = _hash_password(password)
+        now = datetime.now(timezone.utc)
         with closing(database.connect(self.path)) as db, db:
             db.execute("BEGIN IMMEDIATE")  # two people can't both be the first
             first = db.execute("SELECT 1 FROM users").fetchone() is None
@@ -97,11 +110,19 @@ class AccountStore:
                 raise AccountError("New accounts are switched off.")
             if db.execute("SELECT 1 FROM users WHERE name_key = ?", (name.casefold(),)).fetchone():
                 raise AccountError("This name is taken. Choose another one, or log in.")
+            if most_a_day is not None and not first:
+                new = db.execute(
+                    "SELECT count(*) FROM users WHERE is_admin = 0 AND created_at > ?",
+                    ((now - timedelta(days=1)).isoformat(),),
+                ).fetchone()[0]
+                if new >= most_a_day:
+                    raise TooManyAccounts(
+                        "Too many accounts were created in the last 24 hours. Try again tomorrow."
+                    )
             user_id = db.execute(
                 "INSERT INTO users (name, name_key, password, is_admin, created_at) "
                 "VALUES (?, ?, ?, ?, ?)",
-                (name, name.casefold(), password_hash, first,
-                 datetime.now(timezone.utc).isoformat()),
+                (name, name.casefold(), password_hash, first, now.isoformat()),
             ).lastrowid
             if first:
                 db.execute("UPDATE conversations SET owner = ? WHERE owner IS NULL", (user_id,))
