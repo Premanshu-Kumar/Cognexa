@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from ..rag.generation import completion_options
+
 logger = logging.getLogger(__name__)
 
 
@@ -371,7 +373,7 @@ class IntentDetector:
                 model=self._model,
                 messages=[{"role": "user", "content": prompt}],
                 temperature=0.0,
-                max_tokens=150,
+                **completion_options(self._model, 150),
             )
 
             raw = response.choices[0].message.content.strip()

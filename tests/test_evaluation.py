@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from backend.rag import embeddings
 from backend.rag.ingestion import DocumentIngestor
 from backend.rag.pipeline import IndexingPipeline
-from evaluation import metrics, run
+from evaluation import metrics, run, sample
 from evaluation.pdf import build_pdf, read_pages
 from tests.test_documents import FakeModel
 
@@ -119,3 +119,43 @@ def test_full_run_and_report(tmp_path, monkeypatch):
     report = run.render_report(data)
     assert "| Correct page ranked first |" in report
     assert "| + both |" in report
+
+
+# ═══════════════════════════════════════════════════════════
+# Small sample with a real LLM
+# ═══════════════════════════════════════════════════════════
+
+class TestSample:
+    def test_pick_is_repeatable_and_complete(self):
+        questions = run.load_questions()
+        chosen = sample.pick(questions, seed=1)
+        assert chosen == sample.pick(questions, seed=1)
+        assert chosen != sample.pick(questions, seed=2)
+        assert len({q["id"] for q in chosen}) == sum(sample.SAMPLE.values()) == 20
+        assert all(q.get("holdout") for q in chosen if q["category"] == "paraphrase")
+
+    @pytest.mark.parametrize("pages, facts, answer, expected", [
+        ([["a", 1]], [["30 days"]], "Within 30\u202fdays.", True),
+        ([["a", 1]], [["30 days"]], "Within 60 days.", False),
+        ([["a", 1]], [["30 days"]], "I don't have enough information.", False),
+        ([["a", 1]], [], "A summary.", None),
+        ([], [], "I don't have enough information.", True),
+        ([], [], "Yes, parking is free.", False),
+    ])
+    def test_judge(self, pages, facts, answer, expected):
+        record = {"pages": pages, "facts": facts, "answer": answer}
+        assert sample.judge(record) is expected
+
+    def test_report_shows_answers_and_problems(self):
+        record = {
+            "question": "And for interns?", "category": "followup",
+            "pages": [["a", 1]], "facts": [["12 days"]], "answer": "12 days.",
+            "history": [{"role": "user", "content": "How much leave?"},
+                        {"role": "assistant", "content": "22 days."}],
+            "verification": {"status": "corrected", "problems": ["22 is wrong"]},
+        }
+        report = sample.render([record], "test-model", seed=1)
+        assert "**Scored right:** 1 of 1" in report
+        assert "> 12 days." in report
+        assert 'After: "How much leave?"' in report
+        assert "- 22 is wrong" in report

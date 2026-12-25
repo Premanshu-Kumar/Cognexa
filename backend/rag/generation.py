@@ -6,7 +6,7 @@ retrieved document chunks.
 
 Supports:
   • OpenAI (gpt-3.5-turbo, gpt-4o-mini, …)  — primary
-  • Groq   (llama-3.1-8b-instant, …)        — fast & free-tier friendly
+  • Groq   (openai/gpt-oss-120b, …)         — fast & free-tier friendly
   • Offline / stub mode when no API key is present
 
 Features:
@@ -59,6 +59,21 @@ def is_refusal(answer: str) -> bool:
     return "have enough information" in answer.lower()
 
 
+GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"
+
+
+def completion_options(model: str, max_tokens: int) -> Dict[str, Any]:
+    """
+    Token limit for a request, with room to think for gpt-oss models.
+
+    Their reasoning counts towards the limit, so a small one could be used up
+    before the answer starts.
+    """
+    if "gpt-oss" in model:
+        return {"max_tokens": max_tokens + 500, "reasoning_effort": "low"}
+    return {"max_tokens": max_tokens}
+
+
 class Generator:
     """
     Generates grounded answers using retrieved context + an LLM.
@@ -92,9 +107,6 @@ class Generator:
                 self.provider = "openai"
             elif self.groq_api_key:
                 self.provider = "groq"
-                # Sensible default for Groq if user left the OpenAI default
-                if self.model_name in ("gpt-3.5-turbo", "gpt-4o-mini", "gpt-4o"):
-                    self.model_name = "llama-3.1-8b-instant"
             else:
                 self.provider = "stub"
         else:
@@ -104,6 +116,12 @@ class Generator:
                     f"Unsupported provider '{provider}'. "
                     f"Choose from {self.SUPPORTED_PROVIDERS}"
                 )
+
+        # Sensible default for Groq if user left the OpenAI default
+        if self.provider == "groq" and self.model_name in (
+            "gpt-3.5-turbo", "gpt-4o-mini", "gpt-4o"
+        ):
+            self.model_name = GROQ_DEFAULT_MODEL
 
         self._client = None
         self._init_client()
@@ -230,7 +248,7 @@ class Generator:
                 model=self.model_name,
                 messages=messages,
                 temperature=self.temperature,
-                max_tokens=self.max_tokens,
+                **completion_options(self.model_name, self.max_tokens),
             )
             answer = response.choices[0].message.content.strip()
             tokens = getattr(response.usage, "total_tokens", None)
