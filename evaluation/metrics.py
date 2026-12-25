@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 import statistics
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from backend.agents.verifier import plain_text
 from backend.rag.generation import is_refusal
@@ -47,6 +47,15 @@ def gold_ranks(record: Record) -> List[int]:
 def mean(values: Iterable[float]) -> Optional[float]:
     values = list(values)
     return sum(values) / len(values) if values else None
+
+
+def interval(successes: int, total: int) -> Tuple[float, float]:
+    """The range the true rate is likely in (95%, Wilson score interval)."""
+    z = 1.96
+    rate, spread = successes / total, z * z / total
+    centre = rate + spread / 2
+    margin = z * ((rate * (1 - rate) + spread / 4) / total) ** 0.5
+    return (centre - margin) / (1 + spread), (centre + margin) / (1 + spread)
 
 
 def summarize(records: List[Record]) -> Dict[str, Any]:

@@ -14,7 +14,7 @@ Usage (from the project root):
 
 --llm sends paid requests to the configured provider: about 3 per question, or
 up to 5 when JEV has to correct an answer. That is far more than the 100 requests
-a day of Groq's free tier.
+a day of Groq's free tier. evaluation.full does JEV's part of it over several days.
 """
 
 from __future__ import annotations
@@ -75,6 +75,47 @@ def load_questions() -> List[Dict[str, Any]]:
     return json.loads((HERE / "questions.json").read_text(encoding="utf-8"))
 
 
+def build_pipeline(folder: Path, **changes: Any) -> IndexingPipeline:
+    """The app's own pipeline and settings, with an empty store in ``folder``."""
+    options = {
+        "chunk_size": settings.CHUNK_SIZE,
+        "chunk_overlap": settings.CHUNK_OVERLAP,
+        "embedding_model": settings.EMBEDDING_MODEL,
+        "persist_directory": str(folder / "store"),
+        "top_k": settings.TOP_K,
+        "min_similarity": settings.MIN_SIMILARITY,
+        "hybrid_search": settings.HYBRID_SEARCH,
+        "keyword_weight": settings.KEYWORD_WEIGHT,
+        "search_with_history": settings.SEARCH_WITH_HISTORY,
+        "rerank_model": settings.RERANK_MODEL,
+        "rerank_candidates": settings.RERANK_CANDIDATES,
+        "llm_model": settings.LLM_MODEL,
+        "openai_api_key": settings.OPENAI_API_KEY,
+        "groq_api_key": settings.GROQ_API_KEY,
+        "llm_provider": settings.LLM_PROVIDER,
+        "temperature": settings.LLM_TEMPERATURE,
+        "max_tokens": settings.LLM_MAX_TOKENS,
+    }
+    return IndexingPipeline(**{**options, **changes})
+
+
+def describe(pipeline: IndexingPipeline) -> Dict[str, Any]:
+    """The search settings behind a result."""
+    return {
+        "embedding_model": pipeline.embedding_manager.model_name,
+        "top_k": pipeline.top_k,
+        "min_similarity": pipeline.min_similarity,
+        "hybrid_search": pipeline.retriever.hybrid,
+        "keyword_weight": pipeline.retriever.keyword_weight,
+        "search_with_history": pipeline.retriever.use_history,
+        "rerank_model": getattr(pipeline.retriever.reranker, "model_name", None),
+        "rerank_candidates": pipeline.retriever.rerank_candidates,
+        "chunk_size": pipeline.chunker.chunk_size,
+        "chunk_overlap": pipeline.chunker.chunk_overlap,
+        "chunks": pipeline.embedding_manager.collection.count(),
+    }
+
+
 def index_corpus(pipeline: IndexingPipeline, folder: Path) -> None:
     for source in sorted((HERE / "corpus").glob("*.txt")):
         path = folder / f"{source.stem}.pdf"
@@ -109,6 +150,7 @@ def ask(
         "verification": (result.get("jev") or {}).get("verification"),
         "answer": result.get("answer", ""),
         "error": result.get("error"),
+        "tokens_used": result.get("tokens_used"),
         "latency_ms": sorted(timings)[len(timings) // 2],
     }
 
@@ -197,17 +239,7 @@ def evaluate(pipeline: IndexingPipeline, use_llm: bool = False) -> Dict[str, Any
     return {
         "settings": {
             "date": time.strftime("%Y-%m-%d"),
-            "embedding_model": pipeline.embedding_manager.model_name,
-            "top_k": pipeline.top_k,
-            "min_similarity": pipeline.min_similarity,
-            "hybrid_search": pipeline.retriever.hybrid,
-            "keyword_weight": pipeline.retriever.keyword_weight,
-            "search_with_history": pipeline.retriever.use_history,
-            "rerank_model": getattr(pipeline.retriever.reranker, "model_name", None),
-            "rerank_candidates": pipeline.retriever.rerank_candidates,
-            "chunk_size": pipeline.chunker.chunk_size,
-            "chunk_overlap": pipeline.chunker.chunk_overlap,
-            "chunks": pipeline.embedding_manager.collection.count(),
+            **describe(pipeline),
             "llm": pipeline.generator.model_name if use_llm else None,
         },
         "scores": scores,
@@ -401,24 +433,10 @@ def main() -> None:
 
     folder = Path(tempfile.mkdtemp(prefix="rag_eval_"))
     try:
-        pipeline = IndexingPipeline(
-            chunk_size=settings.CHUNK_SIZE,
-            chunk_overlap=settings.CHUNK_OVERLAP,
-            embedding_model=settings.EMBEDDING_MODEL,
-            persist_directory=str(folder / "store"),
-            top_k=settings.TOP_K,
-            min_similarity=settings.MIN_SIMILARITY,
-            hybrid_search=settings.HYBRID_SEARCH,
-            keyword_weight=settings.KEYWORD_WEIGHT,
-            search_with_history=settings.SEARCH_WITH_HISTORY,
-            rerank_model=settings.RERANK_MODEL,
-            rerank_candidates=settings.RERANK_CANDIDATES,
-            llm_model=settings.LLM_MODEL,
-            openai_api_key=settings.OPENAI_API_KEY,
-            groq_api_key=settings.GROQ_API_KEY,
+        pipeline = build_pipeline(
+            folder,
             llm_provider=settings.LLM_PROVIDER if args.llm else "stub",
             temperature=0.0,
-            max_tokens=settings.LLM_MAX_TOKENS,
         )
         if args.llm and pipeline.generator.provider == "stub":
             parser.error("--llm needs OPENAI_API_KEY or GROQ_API_KEY in .env")

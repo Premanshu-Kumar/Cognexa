@@ -335,7 +335,7 @@ This phase introduces JEV without rewriting the existing RAG implementation.
 
 ### Remaining
 
-- Evaluation of LLM answers on more than a 20-question sample
+- Evaluation of LLM answers on all 153 questions (the test is ready; a free tier needs about four days for it)
 
 ### Target Flow
 
@@ -567,6 +567,7 @@ python -m evaluation.run          # offline, no API key needed
 python -m evaluation.run --llm    # also scores answers, uses your API key
 python -m evaluation.compare_models   # compares embedding models
 python -m evaluation.sample       # asks 20 questions with a real LLM (about 45 requests)
+python -m evaluation.full         # asks all 153 (about 360 requests); run it again to continue
 python -m evaluation.verify       # tests the Verify step; --llm adds the LLM check
 ```
 
@@ -613,7 +614,7 @@ Phase 7  █░░░░░░░░░░░░░░░░░░░  Started
 
 ### Next Milestone
 
-**Phase 3 — Evaluation of LLM answers on more questions**
+**Phase 3 — Evaluation of LLM answers on all 153 questions**
 
 ---
 
