@@ -2,8 +2,8 @@
 Answer quality on a small sample
 =================================
 Asks JEV 20 questions with a real LLM and lists every answer, so that they can
-be read as well as scored. Fits in a free tier of 100 requests a day, which the
-full evaluation (evaluation.run --llm) does not.
+be read as well as scored. Fits in one day of a free tier with 100 requests a day.
+To ask every question over several days, use evaluation.full.
 
 Usage (from the project root):
     python -m evaluation.sample            # uses your API key
@@ -25,11 +25,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from backend.agents.orchestrator import JEVOrchestrator
-from backend.config import settings
-from backend.rag.pipeline import IndexingPipeline
 
 from . import metrics
-from .run import HERE, ask, index_corpus, load_questions
+from .run import HERE, ask, build_pipeline, index_corpus, load_questions
 
 # Questions of each kind. Small talk is left out: it never reaches the LLM.
 SAMPLE = {
@@ -68,6 +66,26 @@ def judge(record: Dict[str, Any]) -> Optional[bool]:
     return metrics.contains_facts(record["answer"], record["facts"])
 
 
+def render_answer(record: Dict[str, Any], label: str) -> List[str]:
+    """Show one question with its answer and what was expected."""
+    status = (record["verification"] or {}).get("status", "skipped")
+    lines = [f"## {record['question']}", ""]
+    if record.get("history"):
+        lines += [f"After: \"{record['history'][-2]['content']}\"", ""]
+    lines += [f"*{record['category']} · {label} · Verify: {status}*", ""]
+    lines += [f"> {line}".rstrip() for line in record["answer"].splitlines()]
+    if record["facts"]:
+        facts = ", ".join(" / ".join(options) for options in record["facts"])
+        lines += ["", f"Expected: {facts}"]
+    elif not record["pages"]:
+        lines += ["", "Expected: no answer, as the documents don't say"]
+    problems = (record["verification"] or {}).get("problems")
+    if problems:
+        lines += ["", "Problems found in the first answer:", ""]
+        lines += [f"- {problem}" for problem in problems]
+    return [*lines, ""]
+
+
 def render(records: List[Dict[str, Any]], model: str, seed: int) -> str:
     verdicts = [judge(r) for r in records]
     statuses = [(r["verification"] or {}).get("status", "skipped") for r in records]
@@ -87,23 +105,9 @@ def render(records: List[Dict[str, Any]], model: str, seed: int) -> str:
         + ", ".join(f"{statuses.count(s)} {s}" for s in dict.fromkeys(statuses)),
         "",
     ]
-    for record, verdict, status in zip(records, verdicts, statuses):
+    for record, verdict in zip(records, verdicts):
         label = {True: "right", False: "WRONG", None: "not scored"}[verdict]
-        lines += [f"## {record['question']}", ""]
-        if record.get("history"):
-            lines += [f"After: \"{record['history'][-2]['content']}\"", ""]
-        lines += [f"*{record['category']} · {label} · Verify: {status}*", ""]
-        lines += [f"> {line}".rstrip() for line in record["answer"].splitlines()]
-        if record["facts"]:
-            facts = ", ".join(" / ".join(options) for options in record["facts"])
-            lines += ["", f"Expected: {facts}"]
-        elif not record["pages"]:
-            lines += ["", "Expected: no answer, as the documents don't say"]
-        problems = (record["verification"] or {}).get("problems")
-        if problems:
-            lines += ["", "Problems found in the first answer:", ""]
-            lines += [f"- {problem}" for problem in problems]
-        lines.append("")
+        lines += render_answer(record, label)
     return "\n".join(lines)
 
 
@@ -116,25 +120,7 @@ def main() -> None:
     folder = Path(tempfile.mkdtemp(prefix="rag_sample_"))
     records: List[Dict[str, Any]] = []
     try:
-        pipeline = IndexingPipeline(
-            chunk_size=settings.CHUNK_SIZE,
-            chunk_overlap=settings.CHUNK_OVERLAP,
-            embedding_model=settings.EMBEDDING_MODEL,
-            persist_directory=str(folder / "store"),
-            top_k=settings.TOP_K,
-            min_similarity=settings.MIN_SIMILARITY,
-            hybrid_search=settings.HYBRID_SEARCH,
-            keyword_weight=settings.KEYWORD_WEIGHT,
-            search_with_history=settings.SEARCH_WITH_HISTORY,
-            rerank_model=settings.RERANK_MODEL,
-            rerank_candidates=settings.RERANK_CANDIDATES,
-            llm_model=settings.LLM_MODEL,
-            openai_api_key=settings.OPENAI_API_KEY,
-            groq_api_key=settings.GROQ_API_KEY,
-            llm_provider=settings.LLM_PROVIDER,
-            temperature=settings.LLM_TEMPERATURE,
-            max_tokens=settings.LLM_MAX_TOKENS,
-        )
+        pipeline = build_pipeline(folder)
         generator = pipeline.generator
         if generator.provider == "stub":
             parser.error("needs OPENAI_API_KEY or GROQ_API_KEY in .env")
