@@ -2,7 +2,8 @@
 Flask Application Entry Point
 ==============================
 Creates the Flask app, registers blueprints, and initializes
-the RAG indexing + query pipeline as a shared application-level resource.
+the RAG indexing + query pipeline and JEV orchestrator as shared
+application-level resources.
 
 Usage:
     python backend/app.py          # development server
@@ -35,6 +36,7 @@ from flask_cors import CORS
 from backend.config import settings
 from backend.api.routes import api_bp
 from backend.rag.pipeline import IndexingPipeline
+from backend.agents.orchestrator import JEVOrchestrator
 
 
 def create_app() -> Flask:
@@ -49,9 +51,10 @@ def create_app() -> Flask:
     app.config["ALLOWED_EXTENSIONS"] = settings.ALLOWED_EXTENSIONS
     app.config["TOP_K"] = settings.TOP_K
     app.config["MIN_SIMILARITY"] = settings.MIN_SIMILARITY
+    app.config["JEV_ENABLED"] = settings.JEV_ENABLED
 
-    # ── CORS (allow React dev server in Phase 3) ────────────
-    CORS(app, resources={r"/api/*": {"origins": "*"}})
+    # ── CORS (allow React dev server) ───────────────────────
+    CORS(app, resources={r"/api/*": {"origins": settings.CORS_ORIGINS}})
 
     # ── Ensure directories exist ────────────────────────────
     os.makedirs(settings.UPLOAD_FOLDER, exist_ok=True)
@@ -67,6 +70,11 @@ def create_app() -> Flask:
         collection_name=settings.COLLECTION_NAME,
         top_k=settings.TOP_K,
         min_similarity=settings.MIN_SIMILARITY,
+        hybrid_search=settings.HYBRID_SEARCH,
+        keyword_weight=settings.KEYWORD_WEIGHT,
+        search_with_history=settings.SEARCH_WITH_HISTORY,
+        rerank_model=settings.RERANK_MODEL,
+        rerank_candidates=settings.RERANK_CANDIDATES,
         llm_model=settings.LLM_MODEL,
         openai_api_key=settings.OPENAI_API_KEY,
         groq_api_key=settings.GROQ_API_KEY,
@@ -77,23 +85,54 @@ def create_app() -> Flask:
     app.config["PIPELINE"] = pipeline
     logger.info("RAG pipeline initialized ✓")
 
+    # ── Initialize JEV Orchestrator (Phase 3) ────────────────
+    if settings.JEV_ENABLED:
+        logger.info("Initializing JEV Orchestrator …")
+
+        # Resolve LLM client for intent detection (reuse generator's client)
+        llm_client = None
+        if settings.JEV_USE_LLM_INTENT and pipeline.generator._client is not None:
+            llm_client = pipeline.generator._client
+
+        orchestrator = JEVOrchestrator(
+            pipeline=pipeline,
+            llm_client=llm_client,
+            # The generator may swap the model to suit the provider (e.g. Groq)
+            llm_model=pipeline.generator.model_name,
+            use_llm_intent=settings.JEV_USE_LLM_INTENT,
+            max_memory_turns=settings.JEV_MAX_MEMORY_TURNS,
+            verify=settings.JEV_VERIFY,
+            verify_with_llm=settings.JEV_VERIFY_LLM,
+            top_k=settings.TOP_K,
+            min_similarity=settings.MIN_SIMILARITY,
+        )
+        app.config["ORCHESTRATOR"] = orchestrator
+        logger.info("JEV Orchestrator initialized ✓")
+    else:
+        app.config["ORCHESTRATOR"] = None
+        logger.info("JEV Orchestrator disabled (JEV_ENABLED=0)")
+
     # ── Register blueprints ─────────────────────────────────
     app.register_blueprint(api_bp)
 
     # ── Root route ──────────────────────────────────────────
     @app.route("/")
     def index():
+        jev_status = "enabled" if app.config.get("JEV_ENABLED") else "disabled"
         return {
             "name": "RAG Chatbot API",
-            "version": "0.2.0",
+            "version": "0.3.0",
             "status": "running",
-            "phase": "Phase 2 — RAG Pipeline & API",
+            "phase": "Phase 3 — JEV Orchestration",
+            "jev": jev_status,
             "endpoints": {
                 "health": "/api/health",
                 "upload": "/api/upload  [POST]",
                 "search": "/api/search  [POST]",
                 "chat": "/api/chat  [POST]",
                 "documents": "/api/documents  [GET]",
+                "delete_document": "/api/documents/<document_id>  [DELETE]",
+                "jev_status": "/api/jev/status  [GET]",
             },
         }
 
@@ -105,7 +144,7 @@ def create_app() -> Flask:
 if __name__ == "__main__":
     app = create_app()
     app.run(
-        host="0.0.0.0",
-        port=5000,
+        host=settings.HOST,
+        port=settings.PORT,
         debug=settings.FLASK_DEBUG,
     )

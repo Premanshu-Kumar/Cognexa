@@ -1,0 +1,33 @@
+IT Security Policy - Accounts and Passwords
+
+Passwords must be at least 14 characters long and must not be reused across systems. The company provides a password manager. Passwords do not expire, but must be changed immediately after a suspected compromise.
+
+Multi-factor authentication is mandatory for email, VPN and all cloud systems. Codes sent by text message are not accepted; use the authenticator app or a hardware key.
+
+An account is locked after 6 failed sign-in attempts and unlocks automatically after 30 minutes.
+=== page ===
+IT Security Policy - Devices and Software
+
+Laptops must be encrypted and lock automatically after 5 minutes without activity. Security updates must be installed within 7 days of release.
+
+Software may be installed only from the company software catalogue. Requests for other software are made with form IT-310 and are usually answered within 5 working days.
+
+Personal phones may be used for email if they are enrolled in device management. The company can remotely erase company data from an enrolled phone, but not personal data. USB storage devices are blocked.
+=== page ===
+IT Security Policy - Data Classification and AI Tools
+
+Information is classified as Public, Internal, Confidential or Restricted. Restricted data, such as customer identity documents, may be stored only in the secure vault and must never be sent by email.
+
+Confidential documents may be shared outside the company only after a non-disclosure agreement has been signed.
+
+Employees may use approved AI assistants for Public and Internal data. Entering Confidential or Restricted data into any AI tool is prohibited.
+=== page ===
+IT Security Policy - Incidents
+
+Any suspected security incident, including a phishing message, must be reported to security@meridian.example or extension 4444 within 1 hour of discovery. Do not delete the message or switch off the device.
+
+A lost or stolen laptop is treated as a security incident. The security team will lock the device remotely.
+
+The security team classifies incidents from SEV-1 to SEV-4. A SEV-1 incident requires a response within 15 minutes and a written review within 5 working days.
+
+All employees complete security training within 30 days of joining and once a year afterwards.

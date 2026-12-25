@@ -47,3 +47,6 @@ frontend/build/
 .coverage
 htmlcov/
 .pytest_cache/
+
+# Raw evaluation output (the reports are kept)
+evaluation/results/*.json

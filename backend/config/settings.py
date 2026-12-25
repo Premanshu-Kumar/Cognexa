@@ -6,6 +6,7 @@ with sensible defaults for development.
 """
 
 import os
+import secrets
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -48,6 +49,12 @@ COLLECTION_NAME = os.getenv("COLLECTION_NAME", "rag_documents")
 # ──────────────────────────────────────────────
 TOP_K = int(os.getenv("TOP_K", "5"))
 MIN_SIMILARITY = float(os.getenv("MIN_SIMILARITY", "0.0"))
+HYBRID_SEARCH = os.getenv("HYBRID_SEARCH", "1") == "1"
+KEYWORD_WEIGHT = float(os.getenv("KEYWORD_WEIGHT", "0.3"))
+SEARCH_WITH_HISTORY = os.getenv("SEARCH_WITH_HISTORY", "1") == "1"
+# Set RERANK_MODEL to nothing to switch reranking off
+RERANK_MODEL = os.getenv("RERANK_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2")
+RERANK_CANDIDATES = int(os.getenv("RERANK_CANDIDATES", "10"))
 
 # ──────────────────────────────────────────────
 # LLM (Phase 2)
@@ -60,8 +67,33 @@ LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.2"))
 LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "1024"))
 
 # ──────────────────────────────────────────────
+# JEV Orchestration (Phase 3)
+# ──────────────────────────────────────────────
+JEV_ENABLED = os.getenv("JEV_ENABLED", "1") == "1"
+JEV_USE_LLM_INTENT = os.getenv("JEV_USE_LLM_INTENT", "0") == "1"
+# Check answers against their sources; the LLM check costs extra requests
+JEV_VERIFY = os.getenv("JEV_VERIFY", "1") == "1"
+JEV_VERIFY_LLM = os.getenv("JEV_VERIFY_LLM", "1") == "1"
+JEV_MAX_MEMORY_TURNS = int(os.getenv("JEV_MAX_MEMORY_TURNS", "20"))
+
+# ──────────────────────────────────────────────
 # Flask
 # ──────────────────────────────────────────────
 FLASK_ENV = os.getenv("FLASK_ENV", "development")
-FLASK_DEBUG = os.getenv("FLASK_DEBUG", "1") == "1"
-SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key-change-in-production")
+# Debug mode lets anyone who can reach the server run code, so it is opt-in
+FLASK_DEBUG = os.getenv("FLASK_DEBUG", "0") == "1"
+SECRET_KEY = os.getenv("SECRET_KEY") or secrets.token_hex(32)
+
+# The API has no login yet: local-only unless HOST is set to 0.0.0.0
+HOST = os.getenv("HOST", "127.0.0.1")
+PORT = int(os.getenv("PORT", "5000"))
+
+# Websites whose pages may call the API (React and Vite dev servers)
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:3000,http://localhost:5173",
+    ).split(",")
+    if origin.strip()
+]
