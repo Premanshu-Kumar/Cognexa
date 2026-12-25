@@ -1,16 +1,25 @@
 // Calls to the Flask API. Every failure becomes an Error with a message that
 // can be shown to the user.
 
-// A connection can be lost although the server is running. Reading again is
-// harmless; anything else is sent once, or a question could be saved twice.
-async function send(path, options) {
-  for (const pause of options ? [] : [150, 450]) {
+// A connection can be refused or lost although the server is running. Reading
+// again is harmless.
+async function read(path) {
+  for (const pause of [150, 450]) {
     try {
       return await fetch(path);
     } catch {
       await new Promise((resolve) => setTimeout(resolve, pause));
     }
   }
+  return fetch(path);
+}
+
+// Anything else is sent once, or a question could be saved twice. A harmless
+// request goes first, so that the browser has a connection that works. It is
+// free for the next request once the response has been read.
+async function send(path, options) {
+  if (!options) return read(path);
+  await (await read("/api/health")).arrayBuffer();
   return fetch(path, options);
 }
 
@@ -74,7 +83,6 @@ export async function askQuestion(question, chatId, history, onEvents) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let unfinished = "";
   let last;
-  // To the end, even after the answer, or the browser counts the request as aborted
   for (;;) {
     const { done, value } = await reader.read().catch(() => ({ done: true }));
     if (done) break;

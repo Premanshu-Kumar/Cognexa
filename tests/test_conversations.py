@@ -25,6 +25,9 @@ from backend.conversations import ConversationStore
 HIT = {
     "text": "Partners receive 4 weeks.",
     "similarity": 0.8,
+    "distance": 0.2,
+    "keyword_score": 0.5,
+    "rerank_score": 3.0,
     "metadata": {"source": "leave.pdf", "page": 3, "document_id": "d1", "chunk_index": 7},
 }
 
@@ -39,6 +42,7 @@ class FakePipeline:
         return {
             "success": True, "question": question, "answer": f"re: {question}",
             "sources": ["leave.pdf"], "results": [HIT], "provider": "groq",
+            "model": "test-model", "tokens_used": 12,
             "error": self.error,
         }
 
@@ -131,9 +135,14 @@ class TestApi:
         ]
         response = exchanges[0]["response"]
         assert response["answer"] == "re: What is paternity leave?"
-        assert response["provider"] == "groq"
+        for key in ("provider", "model", "tokens_used", "jev"):
+            assert response[key] == first[key], key
+        assert response["tokens_used"] == 12
         assert response["results"] == [{
             "text": "Partners receive 4 weeks.",
+            "similarity": 0.8,
+            "keyword_score": 0.5,
+            "rerank_score": 3.0,
             "metadata": {"source": "leave.pdf", "page": 3, "document_id": "d1"},
         }]
 

@@ -211,6 +211,16 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .check-neutral summary { color: var(--print-soft); }
 .check p, .check ul { margin-top: 0.4rem; color: var(--print-soft); }
 
+.steps { font-size: 1rem; line-height: 1.45; color: var(--print-soft); }
+.steps summary { width: fit-content; border-radius: 0.2rem; cursor: pointer; }
+.steps summary:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.steps > * + * { margin-top: 0.6rem; }
+.steps strong { color: var(--print); }
+.steps table { width: 100%; }
+.steps :is(th, td) { min-width: 0; padding: 0.3rem 0 0.3rem 0.75rem; text-align: right; font-variant-numeric: tabular-nums; }
+.steps :is(th, td):first-child { width: 100%; padding-left: 0; text-align: left; overflow-wrap: anywhere; }
+.steps tbody th { font-weight: 400; }
+
 .evidence { font-size: 1rem; }
 .evidence figure + figure { margin-top: 1.5rem; }
 .evidence figcaption { font-weight: 600; margin-bottom: 0.35rem; overflow-wrap: anywhere; }

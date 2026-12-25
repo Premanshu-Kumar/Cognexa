@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { closestPages, findEvidence, pageLabel, splitSentences } from "./evidence.js";
 import { follow, fromSaved, readable, toHistory, toResult } from "./exchange.js";
 import { parseBlocks, parseInline } from "./markdown.js";
+import { describeSteps } from "./steps.js";
 import { describeCheck, describeFailure } from "./verification.js";
 import { askQuestion, deleteChat, getChats } from "./api.js";
 import { inline } from "../one-file.js";
@@ -121,6 +122,63 @@ test("the badge claims only what was checked", () => {
   assert.equal(describeCheck({ provider: "groq", jev: null }), null);
 });
 
+const scored = (page, similarity, keyword_score, rerank_score) => ({
+  ...chunk(LEAVE, page), similarity, keyword_score, rerank_score,
+});
+const PASSED = { status: "passed", checks: ["figures", "llm"] };
+
+test("the steps say what was judged, done and checked", () => {
+  const texts = (jev, results = [scored(3, 0.7, 0.6, 6), scored(1, 0.4, 0, -6)], provider = "groq") =>
+    describeSteps({ provider, jev, results }).steps.map((step) => step.text);
+  const rag = { intent: "rag_query", intent_method: "heuristic", tool_used: "rag_query" };
+
+  assert.deepEqual(texts({ ...rag, verification: PASSED }), [
+    "Treated this as a question about your documents.",
+    "Searched your documents and wrote the answer from the 2 best passages.",
+    "Compared every statement with those passages and found nothing unsupported.",
+  ]);
+  const missing = { status: "skipped", reason: "no answer given" };
+  assert.match(texts({ ...rag, verification: missing })[1], /the answer isn't there/);
+  assert.match(texts({ ...rag, verification: { status: "rejected" } })[2], /no answer is shown/);
+  assert.match(texts({ ...rag, verification: PASSED }, [scored(3, 0.7, 0.6, 6)])[1], /the best passage\./);
+  assert.match(texts({ ...rag, verification: missing }, [])[1], /found no passages/);
+  assert.match(texts({ ...rag, verification: missing }, undefined, "stub")[1], /no answer was written/);
+
+  const hello = texts({
+    intent: "greeting", intent_method: "llm", tool_used: "greeting",
+    verification: { status: "skipped", reason: "no sources used" },
+  }, []);
+  assert.match(texts({ intent: "compare", tool_used: "compare" })[0], /reads like a request to compare/);
+  assert.deepEqual(hello, [
+    "The AI read this as small talk.",
+    "Sent a standard reply, without a search or the AI.",
+    "There was no answer from your documents to check.",
+  ]);
+});
+
+test("search scores are shown out of 100, in the order of the search", () => {
+  const results = [scored(3, 0.6767, 0.5912, 6.0755), scored(1, -0.02, 0, -6.1513)];
+  const { steps, scores } = describeSteps({ jev: null, results });
+  assert.deepEqual(steps, []); // JEV is switched off
+  assert.deepEqual(scores.columns, ["Meaning", "Words", "Rating"]);
+  assert.deepEqual(scores.rows, [
+    { label: "leave.pdf, page\u00a03", values: [68, 59, 100] },
+    { label: "leave.pdf, page\u00a01", values: [0, 0, 0] },
+  ]);
+  const unrated = describeSteps({ jev: null, results: [scored(3, 0.7, 0.6)] }).scores;
+  assert.deepEqual(unrated.rows[0].values, [70, 60]);
+  assert.doesNotMatch(unrated.note, /second model/);
+});
+
+test("time and tokens are shown, and older chats show no empty section", () => {
+  const jev = { intent: "rag_query", tool_used: "rag_query", orchestration_time_ms: 1812.4 };
+  const cost = (more) => describeSteps({ provider: "groq", jev, results: [], ...more }).cost;
+  assert.equal(cost({ model: "m", tokens_used: 2231 }), "Took 1.8 seconds and 2,231 tokens with m.");
+  assert.equal(cost({ provider: "stub", model: "stub" }), "Took 1.8 seconds.");
+  assert.equal(cost({ jev: { ...jev, orchestration_time_ms: 0.2 } }), "Took less than 0.1 seconds.");
+  assert.equal(describeSteps({ jev: { verification: PASSED }, results: [chunk(LEAVE, 3)] }), null);
+});
+
 test("service failures are explained without showing the raw error", () => {
   assert.match(describeFailure("Error code: 429 - org_123"), /reached its limit/);
   assert.match(describeFailure("Error code: 401 - Invalid API Key"), /didn't accept the key/);
@@ -153,22 +211,29 @@ test("follow-ups send the last four answered questions", () => {
 });
 
 test("a lost connection is retried when reading, never when asking or deleting", async (t) => {
-  let calls = 0;
-  let losses = 0;
-  t.mock.method(globalThis, "fetch", async () => {
-    calls += 1;
-    if (calls <= losses) throw new TypeError("Failed to fetch");
+  let sent = [];
+  let lost = [];
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    sent.push(`${options?.method || "GET"} ${path.replace("/api/", "")}`);
+    if (lost.includes(sent.length)) throw new TypeError("Failed to fetch");
     return new Response(JSON.stringify({ conversations: ["a chat"] }));
   });
-  const attempts = async (lost, action) => {
-    [calls, losses] = [0, lost];
-    const result = await action().catch((problem) => problem.message.slice(0, 11));
-    return [calls, result];
+  const attempt = async (losses, action) => {
+    [sent, lost] = [[], losses];
+    const problem = await action().then(() => "fine", ({ message }) => message.slice(0, 11));
+    return [problem, ...sent];
   };
-  assert.deepEqual(await attempts(2, getChats), [3, ["a chat"]]);
-  assert.deepEqual(await attempts(9, getChats), [3, "Can't reach"]);
-  assert.deepEqual(await attempts(1, () => askQuestion("Q?", "c1", [])), [1, "Can't reach"]);
-  assert.deepEqual(await attempts(1, () => deleteChat("c1")), [1, "Can't reach"]);
+  const chats = "GET conversations";
+  assert.deepEqual(await attempt([1, 2], getChats), ["fine", chats, chats, chats]);
+  assert.deepEqual(await attempt([1, 2, 3], getChats), ["Can't reach", chats, chats, chats]);
+
+  // A harmless request finds a connection that works
+  const [health, remove] = ["GET health", "DELETE conversations/c1"];
+  const ask = () => askQuestion("Q?", "c1", []);
+  assert.deepEqual(await attempt([1], () => deleteChat("c1")), ["fine", health, health, remove]);
+  assert.deepEqual(await attempt([2], () => deleteChat("c1")), ["Can't reach", health, remove]);
+  assert.deepEqual(await attempt([2], ask), ["Can't reach", health, "POST chat"]);
+  assert.deepEqual(await attempt([1, 2, 3], ask), ["Can't reach", health, health, health]);
 });
 
 test("the built page carries its own script and styles", () => {
@@ -238,7 +303,7 @@ test("a response is read to its end", async (t) => {
       controller.close();
     },
   }, { highWaterMark: 0 });
-  t.mock.method(globalThis, "fetch", async () => new Response(body));
+  t.mock.method(globalThis, "fetch", async (path) => new Response(path.endsWith("/chat") ? body : "{}"));
   assert.deepEqual(await askQuestion("Q?", "c1", [], () => {}), { answer: "22 days" });
   assert.ok(ended);
 });
