@@ -33,7 +33,9 @@ from flask import Flask
 from flask_cors import CORS
 
 from backend import server
+from backend.accounts import AccountStore
 from backend.config import settings
+from backend.api.login import require_login
 from backend.api.routes import api_bp
 from backend.conversations import ConversationStore
 from backend.rag.pipeline import IndexingPipeline
@@ -55,14 +57,25 @@ def create_app() -> Flask:
     app.config["MIN_SIMILARITY"] = settings.MIN_SIMILARITY
     app.config["JEV_ENABLED"] = settings.JEV_ENABLED
 
-    # ── CORS (allow React dev server) ───────────────────────
-    CORS(app, resources={r"/api/*": {"origins": settings.CORS_ORIGINS}})
+    # ── CORS (other websites that may use the API) ──────────
+    CORS(
+        app,
+        resources={r"/api/*": {"origins": settings.CORS_ORIGINS}},
+        # With their visitors' logins, unless that would mean every website
+        supports_credentials="*" not in settings.CORS_ORIGINS,
+    )
 
     # ── Ensure directories exist ────────────────────────────
     os.makedirs(settings.UPLOAD_FOLDER, exist_ok=True)
     os.makedirs(settings.VECTORSTORE_DIR, exist_ok=True)
 
-    # ── Saved conversations ─────────────────────────────────
+    # ── Accounts and saved conversations ────────────────────
+    require_login(
+        app,
+        AccountStore(settings.CONVERSATIONS_DB),
+        sign_up=settings.ALLOW_SIGN_UP,
+        origins=settings.CORS_ORIGINS,
+    )
     app.config["CONVERSATIONS"] = ConversationStore(settings.CONVERSATIONS_DB)
 
     # ── Initialize RAG pipeline ─────────────────────────────
@@ -132,6 +145,9 @@ def create_app() -> Flask:
             "jev": "enabled" if settings.JEV_ENABLED else "disabled",
             "endpoints": {
                 "health": "/api/health",
+                "account": "/api/account  [GET, POST]",
+                "login": "/api/login  [POST]",
+                "logout": "/api/logout  [POST]",
                 "upload": "/api/upload  [POST]",
                 "search": "/api/search  [POST]",
                 "chat": "/api/chat  [POST]",

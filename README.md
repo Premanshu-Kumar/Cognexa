@@ -105,6 +105,14 @@ JEV (Judge → Execute → Verify) decides **how each question should be handled
 - Add documents by button or drag and drop, and delete them
 - Works on phones, by keyboard, and in light or dark mode
 
+### 🔐 Accounts
+
+- Nothing but the login page works without an account
+- Chats are private to each person; documents are shared by everyone
+- The first account is the admin, who can delete other accounts with their chats
+- Passwords are stored as scrypt hashes, and guessing them is slowed down
+- Sign-up can be switched off
+
 ### 📄 Document Knowledge Base
 
 - Upload PDF, Word and text documents
@@ -275,19 +283,24 @@ into:
 - Duplicate detection by content, and replacement of changed files
 - List and delete documents
 - File content checks, clear errors for unreadable files
-- Safe server defaults: local-only, debug off, restricted CORS
+- Safe server defaults: local-only, debug off, no access for other websites
 
 ### API Endpoints
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| GET | `/api/health` | Health check |
+| GET | `/api/health` | Health check, the only one here that needs no login |
+| GET, POST | `/api/account` | See who is logged in, or create an account |
+| PUT | `/api/account/password` | Change your password |
+| POST | `/api/login`, `/api/logout` | Log in or out; the login is kept in a cookie |
+| GET | `/api/people` | List accounts (admin) |
+| DELETE | `/api/people/<id>` | Delete an account with its chats (admin) |
 | POST | `/api/upload` | Upload and index a PDF, DOCX or TXT file |
 | GET | `/api/documents` | List indexed documents |
 | DELETE | `/api/documents/<document_id>` | Remove a document |
 | POST | `/api/search` | Semantic search |
 | POST | `/api/chat` | Ask a question, with citations; `"save": true` keeps the answer, `"stream": true` sends it while it is written |
-| GET | `/api/conversations` | List saved chats |
+| GET | `/api/conversations` | List your saved chats |
 | GET | `/api/conversations/<id>` | Open a saved chat |
 | DELETE | `/api/conversations/<id>` | Delete a saved chat |
 
@@ -408,7 +421,7 @@ Metrics ([results so far](#-evaluation)):
 
 - Docker ✅
 - Production configuration
-- Authentication
+- Authentication ✅
 - Database integration
 - API security
 - Rate limiting
@@ -430,7 +443,9 @@ Metrics ([results so far](#-evaluation)):
 │   ├── rag/           # Reading files, chunking, search, reranking, generation
 │   ├── app.py         # Starts everything
 │   ├── server.py      # Web server that keeps connections open
-│   ├── conversations.py  # Saved chats (SQLite)
+│   ├── accounts.py    # Accounts, passwords and logins
+│   ├── database.py    # The SQLite file with accounts and chats
+│   ├── conversations.py  # Saved chats
 │   └── web.py         # Serves the built chat page
 ├── frontend/
 │   └── src/           # Chat page (React)
@@ -488,8 +503,8 @@ Open `.env` and set either `GROQ_API_KEY` (free tier available) or `OPENAI_API_K
 leave the other one empty. With both empty, Cognexa shows the closest pages but writes no
 answers.
 
-There is no login yet, so run Cognexa only on your own computer. Your questions and the
-matching parts of your documents are sent to the AI provider you choose.
+Your questions and the matching parts of your documents are sent to the AI provider you
+choose.
 
 ### With Docker
 
@@ -540,11 +555,29 @@ If the page loads blank or doesn't open, reload it and check that `.env` says
 `FLASK_DEBUG=0`. Windows sometimes refuses a browser's connection, and debug mode makes
 that far more likely.
 
+### Accounts
+
+The page first asks you to create an account. The first account is the admin, and gets the
+chats that were saved before Cognexa had a login. So create yours before others can open the
+page.
+
+After that, **anyone who can open the page can sign up, read, add and delete documents, and
+use your AI requests.** Set `ALLOW_SIGN_UP=0` in `.env` and restart Cognexa to stop new
+accounts.
+
+If someone forgets their password, set a new one on the computer that runs Cognexa:
+
+```bash
+python -m backend.accounts "their name"
+docker compose exec cognexa python -m backend.accounts "their name"     # with Docker
+```
+
 ### Saved chats
 
-Chats, including the passages they quote, are saved on the computer that runs Cognexa.
-Anyone who can open the page can read them. Deleting a document doesn't remove its quotes
-from saved chats; delete those chats too.
+Chats, including the passages they quote, are saved on the computer that runs Cognexa. On
+the page, only their owner can open them, but they aren't encrypted: whoever has access to
+that computer can read them. Deleting a document doesn't remove its quotes from saved chats;
+delete those chats too.
 
 ### Development
 
@@ -641,12 +674,12 @@ Phase 3  ██████████████████░░  In progre
 Phase 4  ████████░░░░░░░░░░░░  Started
 Phase 5  ████████████████████  Completed
 Phase 6  ████████░░░░░░░░░░░░  Started
-Phase 7  █░░░░░░░░░░░░░░░░░░░  Started
+Phase 7  ████░░░░░░░░░░░░░░░░  Started
 ```
 
 ### Latest Milestone
 
-**Phase 5 — JEV steps and search scores on the page ✅**
+**Phase 7 — Docker and accounts ✅**
 
 ### Next Milestone
 

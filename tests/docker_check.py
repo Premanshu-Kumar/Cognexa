@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -24,6 +26,10 @@ URL = f"http://127.0.0.1:{PORT}"
 # Added to compose.yaml. Offline, so it only works if the image has the search models.
 CHANGES = "services: {cognexa: {environment: {LLM_PROVIDER: stub, HF_HUB_OFFLINE: '1'}}}"
 QUESTION = "How long does a written warning stay on file?"
+
+
+# Keeps the login, like a browser does
+BROWSER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
 
 
 def compose(*args: str) -> str:
@@ -37,7 +43,7 @@ def compose(*args: str) -> str:
 
 def ask(path: str, body: bytes = None, kind: str = "application/json") -> str:
     request = urllib.request.Request(URL + path, data=body, headers={"Content-Type": kind})
-    with urllib.request.urlopen(request, timeout=60) as response:
+    with BROWSER.open(request, timeout=60) as response:
         return response.read().decode("utf-8")
 
 
@@ -58,6 +64,14 @@ def main() -> None:
         compose("up", "--build", "--wait", "--wait-timeout", "180")
         check("the chat page is served", '<div id="root">' in ask("/"))
 
+        try:
+            ask("/api/documents")
+            check("documents need a login", False)
+        except urllib.error.HTTPError as error:
+            check("documents need a login", error.code == 401)
+        account = {"name": "Visitor", "password": secrets.token_hex()}
+        ask("/api/account", json.dumps(account).encode())
+
         policy = ROOT / "evaluation" / "corpus" / "code-of-conduct.txt"
         upload(policy)
         answer = json.loads(ask("/api/chat", json.dumps(
@@ -76,6 +90,7 @@ def main() -> None:
         check("it stops by itself", time.monotonic() - start < 8)
         compose("down")
         compose("up", "--wait", "--wait-timeout", "180")
+        check("the login is kept", '"Visitor"' in ask("/api/account"))
         check("documents are kept", policy.name in ask("/api/documents"))
         check("chats are kept", QUESTION in ask("/api/conversations/docker-check"))
     except BaseException:
