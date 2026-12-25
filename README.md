@@ -456,6 +456,7 @@ Metrics ([results so far](#-evaluation)):
 ├── .env.example       # Settings to copy to .env
 ├── Dockerfile         # Builds Cognexa and its page into one image
 ├── compose.yaml       # Starts that image and keeps its data
+├── share.yaml         # Shows it to others at a temporary address
 ├── fly.toml           # Settings to put it online with Fly.io
 └── requirements.txt
 ```
@@ -530,6 +531,32 @@ docker compose up -d --build
 
 Both keep your documents and chats. To delete all of them as well, stop Cognexa with
 `docker compose down --volumes`.
+
+### Show it to others for a while
+
+This gives the Cognexa on your computer a temporary public address through a free
+[Cloudflare tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/).
+It needs Docker, but no Cloudflare account or card.
+
+```bash
+docker compose -f compose.yaml -f share.yaml up -d
+docker compose -f compose.yaml -f share.yaml logs tunnel
+```
+
+The second command shows the address, which ends in `trycloudflare.com`. It can take a minute
+to work. Open it yourself first and create an account: **the first account is the admin.**
+This Cognexa has its own accounts, chats and documents, so yours can't be reached. Add only
+documents that everyone may read, because anyone with the address can sign up, and visitors
+use some of your AI requests.
+
+Stop it after your demo:
+
+```bash
+docker compose -f compose.yaml -f share.yaml down
+```
+
+Its accounts and documents are kept for the next time, unless you add `--volumes`. The address
+changes with each start.
 
 ### Put it online
 

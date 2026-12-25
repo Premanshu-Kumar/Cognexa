@@ -159,13 +159,13 @@ class TestSignUpAndLogin:
         assert response.get_json()["user"]["name"] == "Asha Rao"
         assert client.get("/api/conversations").status_code == 200
 
-    def test_the_cookie_is_protected(self, app):
+    @pytest.mark.parametrize("proxy_header", ["", "Fly-Client-IP"])
+    def test_the_cookie_is_protected(self, make_app, proxy_header):
+        app = make_app(CLIENT_ADDRESS_HEADER=proxy_header)
         body = {"name": "Asha", "password": PASSWORD}
         cookie = app.test_client().post("/api/account", json=body).headers["Set-Cookie"]
-        assert "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Secure" not in cookie
-        cookie = app.test_client().post(
-            "/api/login", json=body, headers={"X-Forwarded-Proto": "https"}).headers["Set-Cookie"]
-        assert "Secure" in cookie
+        assert "HttpOnly" in cookie and "SameSite=Strict" in cookie
+        assert ("Secure" in cookie) == bool(proxy_header)  # a proxy provides HTTPS
 
     @pytest.mark.parametrize("name, password", [
         ("", PASSWORD), ("A", PASSWORD), ("a" * 41, PASSWORD), ("a\nb<b>", PASSWORD),

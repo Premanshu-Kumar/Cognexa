@@ -1,0 +1,21 @@
+# Shows Cognexa to others for a while, at a temporary public address. It has its own
+# accounts, chats and documents, so yours can't be reached.
+# Start: docker compose -f compose.yaml -f share.yaml up -d
+# Stop:  docker compose -f compose.yaml -f share.yaml down
+name: cognexa-share
+
+services:
+  cognexa:
+    ports: !reset []  # only the tunnel leads here
+    environment:
+      # Everyone comes through the tunnel. This says who it was.
+      CLIENT_ADDRESS_HEADER: Cf-Connecting-IP
+    restart: "no"  # not public again by itself after the computer restarts
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://cognexa:5000
+    depends_on:
+      cognexa:
+        condition: service_healthy
+    restart: "no"
