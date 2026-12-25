@@ -2,7 +2,8 @@
 
 > An intelligent, domain-specific AI knowledge assistant that combines **Retrieval-Augmented Generation (RAG)** with **JEV-based orchestration** to provide grounded, context-aware answers from private document collections.
 
-![Python](https://img.shields.io/badge/Python-3.9%2B-blue)
+[![Tests](https://github.com/Premanshu-Kumar/Cognexa/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Premanshu-Kumar/Cognexa/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
 ![React](https://img.shields.io/badge/React-19-61DAFB)
 ![Flask](https://img.shields.io/badge/Flask-Backend-black)
 ![RAG](https://img.shields.io/badge/AI-RAG-purple)
@@ -402,7 +403,7 @@ Metrics:
 
 # Phase 7 — Production & Deployment 🚧
 
-**Status: Planned**
+**Status: Started**
 
 - Docker
 - Production configuration
@@ -413,7 +414,7 @@ Metrics:
 - Logging
 - Monitoring
 - Error tracking
-- CI/CD
+- CI/CD (automatic tests ✅, deployment planned)
 - Cloud deployment
 
 ---
@@ -464,14 +465,14 @@ Metrics:
 ### DevOps
 - GitHub
 - Docker — planned
-- CI/CD — planned
+- GitHub Actions (automatic tests)
 - Cloud deployment — planned
 
 ---
 
 # ⚡ Getting Started
 
-You need Python 3.9 or newer, and Node.js 20.19+ or 22.12+ to build the chat page.
+You need Python 3.10 or newer, and Node.js 20.19+ or 22.12+ to build the chat page.
 
 ```bash
 git clone https://github.com/Premanshu-Kumar/Cognexa.git
@@ -507,6 +508,8 @@ To work on the page, keep `python backend/app.py` running and use `npm run dev` 
 pytest                            # backend
 cd frontend && npm test           # chat page
 ```
+
+GitHub also runs them for every pull request and every change to `main`.
 
 ---
 
@@ -590,7 +593,7 @@ Phase 3  ██████████████████░░  In progre
 Phase 4  ██████░░░░░░░░░░░░░░  Started
 Phase 5  ████████████░░░░░░░░  In progress
 Phase 6  ░░░░░░░░░░░░░░░░░░░░  Planned
-Phase 7  ░░░░░░░░░░░░░░░░░░░░  Planned
+Phase 7  █░░░░░░░░░░░░░░░░░░░  Started
 ```
 
 ### Latest Milestone
